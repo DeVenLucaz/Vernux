@@ -454,6 +454,21 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
             self.assertEqual(cmd_cp, "cp -r myfolder backup")
             self.assertFalse(backup_dir.exists())
 
+            # 6. Exact and typo'd 'copy ... to downloads/dowmloads' beats copy_file
+            for phrase in (
+                "copy llamdrop to downloads",
+                "copy llamdrop to dowmloads",
+                "copy to dowmloads llamdrop",
+                "copy llamdrop folder to dowmloads",
+            ):
+                r_dl = matcher.match(phrase)
+                self.assertTrue(r_dl["found"], f"Expected match for {phrase!r}")
+                self.assertEqual(r_dl["pattern"]["id"], "copy_to_downloads", f"Wrong pattern for {phrase!r}")
+                self.assertEqual(r_dl["params"].get("file"), "llamdrop", f"Wrong file param for {phrase!r}")
+                c_dl, _, e_dl = vernux._prepare_pattern_command(phrase, r_dl["pattern"], r_dl["params"], tmp)
+                self.assertIsNone(e_dl)
+                self.assertEqual(c_dl, "cp -r llamdrop /sdcard/Download/")
+
         # 6. Storage unit formatting: df -h '15G' -> '15GB' (not '15GK') and raw KB -> GB
         df_h_out = "Filesystem Size Used Avail Use% Mounted on\n/dev/block/dm-48 108G 92G 15G 87% /data/user/0\n"
         self.assertEqual(ui._translate_stdout_noob(df_h_out, "df -h ~").strip(), "Storage: 87% used. About 15GB free.")

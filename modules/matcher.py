@@ -150,7 +150,7 @@ def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: in
 
     # Credit wildcard {placeholder} slots when extra argument tokens are supplied
     if slot_count > 0 and unmatched_kw > 0:
-        matched += min(slot_count, unmatched_kw) * 0.65
+        matched += min(slot_count, unmatched_kw) * 0.50
 
     denominator = max(len(trigger_tokens) + slot_count, len(keywords))
     return matched / denominator
@@ -262,12 +262,21 @@ def extract_params(user_input: str, pattern: dict) -> dict:
 
     raw_tokens = _extract_raw_tokens(user_input)
     args = []
+    fuzzy_skipped = []
     for tok in raw_tokens:
         low = tok.lower()
         is_special = ("/" in tok or "." in tok or "-" in tok or ":" in tok)
         if not is_special and (low in STOP_WORDS or low in CONNECTOR_WORDS or low in trigger_words):
             continue
+        if not is_special and any(
+            abs(len(low) - len(tw)) <= 1 and SequenceMatcher(None, low, tw).ratio() >= 0.82
+            for tw in trigger_words if len(tw) >= 7 and tw not in FILLER_NOUNS
+        ):
+            fuzzy_skipped.append(tok)
+            continue
         args.append(tok)
+    if not args and fuzzy_skipped:
+        args = fuzzy_skipped
 
     # Drop generic filler nouns ('file', 'folder', etc.) when a concrete value exists
     non_filler = [a for a in args if a.lower() not in FILLER_NOUNS]

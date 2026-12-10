@@ -313,9 +313,15 @@ def build_seed_patterns() -> list:
         },
         {
             "id": "copy_to_downloads",
-            "triggers": ["copy to downloads", "save to phone", "save folder to phone", "copy folder to downloads", "move to sdcard", "share file to phone", "copy to sdcard"],
+            "triggers": [
+                "copy to downloads", "copy {file} to downloads", "copy {file} folder to downloads",
+                "save to phone", "save {file} to phone", "save folder to phone",
+                "save {file} to downloads", "copy folder to downloads",
+                "move to sdcard", "move {file} to downloads",
+                "share file to phone", "copy to sdcard", "copy {file} to sdcard",
+            ],
             "command": "cp -r {file} /sdcard/Download/",
-            "description_noob": "I'll copy your file or folder to the Downloads folder on your phone — where you can find it in the Files app.",
+            "description_noob": "I'll copy '{file}' to the Downloads folder on your phone (/sdcard/Download/) — where you can find it in the Files app.",
             "description_learner": "Termux home is sandboxed. /sdcard/Download/ is your phone's Downloads folder accessible to Android apps.",
             "description_pro": "cp -r {file} /sdcard/Download/",
             "example": "cp -r myfile.txt /sdcard/Download/",
