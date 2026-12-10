@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 import vernux
 from modules import PHASE, PHASE_NAME, VERSION, VERSION_INFO
-from modules import config, context, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, theme, updater
+from modules import config, context, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, theme, ui, updater
 from tools import build_db
 
 
@@ -406,6 +406,62 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
             self.assertNotIn("VERNUX_TEST_VAR", os.environ)
         finally:
             os.chdir(orig_cwd)
+
+    def test_folder_copy_to_phone_and_storage_ui_formatting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            llamdrop_dir = Path(tmp) / "llamdrop"
+            llamdrop_dir.mkdir()
+            backup_dir = Path(tmp) / "backup"
+
+            # 1. From parent directory: 'save llamdrop folder to phone' -> cp -r llamdrop /sdcard/Download/
+            res = matcher.match("save llamdrop folder to phone")
+            self.assertTrue(res["found"])
+            self.assertEqual(res["pattern"]["id"], "copy_to_downloads")
+            cmd, _, err = vernux._prepare_pattern_command("save llamdrop folder to phone", res["pattern"], res["params"], tmp)
+            self.assertIsNone(err)
+            self.assertEqual(cmd, "cp -r llamdrop /sdcard/Download/")
+
+            # 2. Already inside ~/llamdrop: resolves self-reference to full folder path
+            cmd_inside, _, err_inside = vernux._prepare_pattern_command(
+                "save llamdrop folder to phone", res["pattern"], res["params"], str(llamdrop_dir)
+            )
+            self.assertIsNone(err_inside)
+            self.assertEqual(cmd_inside, f"cp -r {llamdrop_dir} /sdcard/Download/")
+
+            # 3. 'save this folder to phone' resolves to current directory
+            res_this = matcher.match("save this folder to phone")
+            self.assertTrue(res_this["found"])
+            cmd_this, _, err_this = vernux._prepare_pattern_command(
+                "save this folder to phone", res_this["pattern"], res_this["params"], str(llamdrop_dir)
+            )
+            self.assertIsNone(err_this)
+            self.assertEqual(cmd_this, f"cp -r {llamdrop_dir} /sdcard/Download/")
+
+            # 4. Missing target name fails gracefully instead of passing '<file>' to bash
+            res_empty = matcher.match("save to phone")
+            self.assertTrue(res_empty["found"])
+            _, _, err_empty = vernux._prepare_pattern_command("save to phone", res_empty["pattern"], res_empty["params"], tmp)
+            self.assertIsNotNone(err_empty)
+
+            # 5. 'copy myfolder to backup' matches copy_file and adds -r for folders
+            myfolder = Path(tmp) / "myfolder"
+            myfolder.mkdir()
+            res_cp = matcher.match("copy myfolder to backup")
+            self.assertTrue(res_cp["found"])
+            self.assertEqual(res_cp["pattern"]["id"], "copy_file")
+            cmd_cp, _, err_cp = vernux._prepare_pattern_command("copy myfolder to backup", res_cp["pattern"], res_cp["params"], tmp)
+            self.assertIsNone(err_cp)
+            self.assertEqual(cmd_cp, "cp -r myfolder backup")
+            self.assertFalse(backup_dir.exists())
+
+        # 6. Storage unit formatting: df -h '15G' -> '15GB' (not '15GK') and raw KB -> GB
+        df_h_out = "Filesystem Size Used Avail Use% Mounted on\n/dev/block/dm-48 108G 92G 15G 87% /data/user/0\n"
+        self.assertEqual(ui._translate_stdout_noob(df_h_out, "df -h ~").strip(), "Storage: 87% used. About 15GB free.")
+        df_kb_out = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/block/dm-48 112744416 96935548 15587060 87% /data/user/0\n"
+        self.assertEqual(ui._translate_stdout_noob(df_kb_out, "df ~").strip(), "Storage: 87% used. About 14.9GB free.")
+
+        # 7. Error map translates cp directory omission error cleanly
+        self.assertIn("-r", executor.translate_error("cp: -r not specified; omitting directory 'llamdrop'"))
 
 
 if __name__ == "__main__":

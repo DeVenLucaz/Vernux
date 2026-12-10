@@ -328,6 +328,63 @@ def library_auto_suggest(user_input: str, mode: str) -> bool:
 
     return False
 
+def _prepare_pattern_command(user_input: str, pattern: dict,
+                             params: dict, cwd: str) -> tuple[str, dict, str | None]:
+    """
+    Validate extracted placeholders, resolve current-folder self-references
+    (e.g. 'save llamdrop folder to phone' when already inside ~/llamdrop),
+    ensure cp uses -r for folders, and shell-quote values with spaces.
+    Returns (command, updated_params, error_message_or_none).
+    """
+    raw_cmd = pattern.get("command", "")
+    updated = dict(params)
+    if (
+        raw_cmd.startswith("cp ")
+        and updated.get("file") == "<file>"
+        and re.search(r"\b(this|current)\s+(folder|directory|dir)\b", user_input, re.IGNORECASE)
+    ):
+        updated["file"] = os.path.normpath(cwd)
+
+    missing = [str(v) for v in updated.values() if re.fullmatch(r"<\w+>", str(v))]
+    if missing:
+        ex = pattern.get("example", "")
+        hint = f" (e.g. {ex})" if ex else ""
+        return "", params, f"Missing target name for this command{hint}."
+
+    if raw_cmd.startswith("cp "):
+        src_key = "file" if "file" in updated else ("source" if "source" in updated else None)
+        if src_key:
+            src_val = str(updated[src_key])
+            expanded = os.path.expanduser(src_val)
+            resolved = expanded if os.path.isabs(expanded) else os.path.join(cwd, expanded)
+            if (
+                not os.path.exists(resolved)
+                and "/" not in src_val
+                and os.path.basename(os.path.normpath(cwd)).lower() == src_val.lower()
+            ):
+                resolved = os.path.normpath(cwd)
+                updated[src_key] = resolved
+
+            wants_recursive = (
+                os.path.isdir(resolved)
+                or bool(re.search(r"\b(folder|folders|directory|directories|dir|dirs)\b", user_input, re.IGNORECASE))
+            )
+            if wants_recursive and not re.search(r"\s-[a-zA-Z]*[rR]", raw_cmd):
+                raw_cmd = "cp -r " + raw_cmd[3:]
+
+    safe_params = {}
+    for k, v in updated.items():
+        s = str(v)
+        if any(ch.isspace() or ch in "\"'()$&;|<>*?" for ch in s):
+            if s.startswith("~/"):
+                s = os.path.join(os.path.expanduser("~"), s[2:])
+            safe_params[k] = shlex.quote(s)
+        else:
+            safe_params[k] = s
+
+    return fill_params(raw_cmd, safe_params), updated, None
+
+
 def process_match(user_input: str, mode: str) -> None:
     session = get_session()
     profile = load_profile()
@@ -368,7 +425,10 @@ def process_match(user_input: str, mode: str) -> None:
         return
     pattern = result["pattern"]
     params  = result["params"]
-    command = fill_params(pattern.get("command", ""), params)
+    command, params, prep_err = _prepare_pattern_command(user_input, pattern, params, session.get_cwd())
+    if prep_err:
+        ui.print_info(prep_err)
+        return
     if "pkg install" in command or "pip install" in command:
         command, should_continue = _apply_package_intelligence(user_input, command, params, mode)
         if not should_continue:

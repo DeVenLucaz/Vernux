@@ -186,7 +186,19 @@ def _translate_stdout_noob(stdout: str, command: str) -> str:
             if len(parts) >= 5 and "%" in parts[-2]:
                 used_pct = parts[-2]
                 avail    = parts[3] if len(parts) > 3 else "?"
-                return f"  Storage: {used_pct} used. About {avail}K free."
+                if avail.isdigit():
+                    kb = int(avail)
+                    if kb >= 1024 * 1024:
+                        avail_str = f"{kb / (1024 * 1024):.1f}GB"
+                    elif kb >= 1024:
+                        avail_str = f"{kb // 1024}MB"
+                    else:
+                        avail_str = f"{kb}KB"
+                elif avail[-1:].upper() in ("K", "M", "G", "T"):
+                    avail_str = f"{avail.upper()}B"
+                else:
+                    avail_str = avail
+                return f"  Storage: {used_pct} used. About {avail_str} free."
         return "  " + "\n  ".join(lines[:3])
 
     # free output (RAM)

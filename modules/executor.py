@@ -16,6 +16,7 @@ ERROR_MAP = [
     (r"No such file or directory",           "That file or folder doesn't exist. Check the name and try again."),
     (r"Permission denied",                   "VERNUX doesn't have permission to do that. You may need to check file permissions."),
     (r"Is a directory",                      "That's a folder, not a file. Use a different command for folders."),
+    (r"omitting directory",                  "That's a folder, not a file. Use cp -r to copy folders."),
     (r"Not a directory",                     "That's a file, not a folder."),
     (r"Directory not empty",                 "That folder isn't empty. Delete its contents first, or use rm -rf."),
     (r"File exists",                         "A file with that name already exists."),
