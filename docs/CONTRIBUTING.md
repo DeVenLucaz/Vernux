@@ -116,6 +116,7 @@ modules/
   recipes.py            Multi-step workflow engine
   notify.py             Long task notices + brand warnings
   context.py            Session state tracking
+  theme.py              Oh-My-Zsh-style prompt themes, readline, shell hook
   updater.py            Self-update + offline data refresh
   doctor.py             Health check (20 checks)
 data/

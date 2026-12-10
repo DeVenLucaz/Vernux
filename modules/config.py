@@ -13,6 +13,7 @@ DEPRECATED_KEYS = ("llm_enabled", "llm_model")
 
 DEFAULTS = {
     "mode":         "noob",
+    "theme":        "vernux",
     "first_run":    True,
     "ssh_key_done": False,
     "lang":         "en",

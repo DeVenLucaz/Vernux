@@ -135,6 +135,36 @@ def run(command: str, cwd: str = None, timeout: int = 120) -> dict:
     return result
 
 
+def run_interactive(command: str, cwd: str = None) -> int:
+    """
+    Execute a shell command attached directly to the user's live terminal
+    (full stdin/stdout/stderr TTY pass-through for editors, git, pipes, etc.).
+    Returns exit code.
+    """
+    if cwd is None:
+        cwd = os.path.expanduser("~")
+
+    shell_bin = os.environ.get("SHELL", "")
+    executable = shell_bin if shell_bin and os.path.exists(shell_bin) else None
+    env = {**os.environ, "TERM": os.environ.get("TERM", "xterm-256color"), "VERNUX_ACTIVE": "1"}
+
+    try:
+        proc = subprocess.run(
+            command,
+            shell=True,
+            executable=executable,
+            cwd=cwd,
+            env=env,
+        )
+        return proc.returncode
+    except KeyboardInterrupt:
+        print()
+        return 130
+    except Exception as e:
+        print(f"  Error running command: {e}")
+        return 1
+
+
 # ---------------------------------------------------------------------------
 # CWD tracker — called after cd commands
 # ---------------------------------------------------------------------------

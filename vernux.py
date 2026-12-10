@@ -7,6 +7,8 @@ import sys
 import os
 import re
 import json
+import shlex
+import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -15,7 +17,7 @@ from modules.config         import load_config, save_config, get as config_get, 
 from modules.device         import load_profile, build_profile
 from modules.matcher        import match, load_patterns
 from modules.safety         import classify, requires_confirmation, requires_explicit_yes
-from modules.executor       import run, resolve_new_cwd, fill_params
+from modules.executor       import run, run_interactive, resolve_new_cwd, fill_params
 from modules.mode           import get_mode, get_description, format_pre_run, format_result
 from modules.doctor         import run_all_checks, run_quick_checks
 from modules.explainer      import explain, search_commands, library_available, library_size, list_categories, lookup as lib_lookup
@@ -25,6 +27,10 @@ from modules.context        import get_session
 from modules.recipes        import match_recipe, suggest_recipes, run_recipe, load_recipes
 from modules.notify         import build_pre_task_notice
 from modules.updater        import run_full_update, check_for_update
+from modules.theme          import (
+    THEMES, render_prompt, setup_readline,
+    install_shell_integration, remove_shell_integration, get_shell_status,
+)
 from modules                import ui
 
 
@@ -395,8 +401,14 @@ def process_match(user_input: str, mode: str) -> None:
             return
     exec_result = run(command, cwd=session.get_cwd())
     if exec_result["exit_code"] == 0:
-        new_cwd = resolve_new_cwd(command, session.get_cwd())
-        session.update_cwd(new_cwd)
+        cur_cwd = session.get_cwd()
+        new_cwd = resolve_new_cwd(command, cur_cwd)
+        if new_cwd != cur_cwd:
+            session.update_cwd(new_cwd)
+            try:
+                os.chdir(new_cwd)
+            except OSError:
+                pass
         if "pkg install" in command:
             parts = command.split()
             if len(parts) >= 3:
@@ -559,6 +571,7 @@ def handle_stats(mode: str):
     profile  = load_profile()
     patterns = load_patterns()
     recipes  = load_recipes()
+    sh_stat  = get_shell_status()
     print()
     print(f"  {ui.BOLD}VERNUX Session Stats{ui.RESET}")
     print(f"  {ui.GRAY}{'─' * 38}{ui.RESET}")
@@ -569,7 +582,8 @@ def handle_stats(mode: str):
     print(f"  Current directory         : {summary['cwd']}")
     print(f"  {ui.GRAY}{'─' * 38}{ui.RESET}")
     print(f"  VERNUX version : v{VERSION} — {PHASE_NAME}")
-    print(f"  Mode           : {config_get('mode','noob').upper()}")
+    print(f"  Mode / Theme   : {config_get('mode','noob').upper()} / {config_get('theme','vernux')}")
+    print(f"  Permanent shell: {'enabled' if sh_stat['enabled'] else 'disabled'}")
     print(f"  Patterns loaded: {len(patterns)}")
     print(f"  Recipes loaded : {len(recipes)}")
     ram = profile.get('ram', {}).get('total_gb', 0)
@@ -583,23 +597,89 @@ def handle_stats(mode: str):
 
 
 # ---------------------------------------------------------------------------
+# Theme & permanent shell management
+# ---------------------------------------------------------------------------
+def handle_theme(args_str: str, mode: str) -> str:
+    """List, preview, or switch VERNUX prompt theme. Returns active theme name."""
+    target = args_str.strip().lower()
+    current = config_get("theme", "vernux")
+    session = get_session()
+
+    if not target or target in ("list", "preview"):
+        print(f"\n  {ui.BOLD}VERNUX Prompt Themes{ui.RESET} (current: {ui.CYAN}{current}{ui.RESET})\n")
+        for key, info in THEMES.items():
+            mark = f"{ui.GREEN}●{ui.RESET}" if key == current else " "
+            sample_lines = render_prompt(mode, key, cwd=session.get_cwd(), for_readline=False).splitlines()
+            print(f"  {mark} {ui.BOLD}{key:<10}{ui.RESET} {ui.GRAY}{info['description']}{ui.RESET}")
+            for sline in sample_lines:
+                print(f"      {sline}")
+        print(f"\n  {ui.GRAY}Switch: theme <name>   (e.g. theme robby, theme power, theme minimal){ui.RESET}\n")
+        return current
+
+    if target not in THEMES:
+        available = ", ".join(THEMES.keys())
+        ui.print_error(f"Unknown theme '{target}'. Choose: {available}")
+        return current
+
+    set_value("theme", target)
+    ui.print_success(f"Theme set to '{target}'.", mode)
+    return target
+
+
+def handle_shell(args_str: str, mode: str):
+    """Manage VERNUX permanent Termux auto-launch integration."""
+    action = (args_str.strip().lower().split() or ["status"])[0]
+
+    if action in ("enable", "on", "install"):
+        updated = install_shell_integration()
+        print()
+        ui.print_success("VERNUX permanent shell enabled!", mode)
+        for path in updated:
+            print(f"  {ui.GRAY}Hook added to: {path}{ui.RESET}")
+        print(f"  {ui.GRAY}New Termux sessions will start directly in VERNUX.{ui.RESET}")
+        print(f"  {ui.GRAY}Tip: type 'exit' anytime to drop back to raw Zsh/Bash.{ui.RESET}\n")
+        return
+
+    if action in ("disable", "off", "remove", "uninstall"):
+        removed = remove_shell_integration()
+        print()
+        if removed:
+            ui.print_success("VERNUX permanent shell disabled.", mode)
+            for path in removed:
+                print(f"  {ui.GRAY}Removed hook from: {path}{ui.RESET}")
+        else:
+            ui.print_info("Permanent shell hook was not installed.")
+        print()
+        return
+
+    status = get_shell_status()
+    state = f"{ui.GREEN}enabled{ui.RESET}" if status["enabled"] else f"{ui.GRAY}disabled{ui.RESET}"
+    print(f"\n  {ui.BOLD}Permanent Termux Shell:{ui.RESET} {state}")
+    for path in status["targets"]:
+        present = "active hook" if path in status["files"] else "not hooked"
+        print(f"  {ui.GRAY}  {path} ({present}){ui.RESET}")
+    print(f"\n  {ui.GRAY}Use: vernux shell enable   |   vernux shell disable{ui.RESET}\n")
+
+
+# ---------------------------------------------------------------------------
 # Help
 # ---------------------------------------------------------------------------
 def print_help(mode: str):
     recipes  = load_recipes()
     patterns = load_patterns()
+    theme    = config_get("theme", "vernux")
     print()
-    print(f"{ui.BOLD}  VERNUX v{VERSION} — {mode.upper()} mode (100% offline data engine){ui.RESET}")
+    print(f"{ui.BOLD}  VERNUX v{VERSION} — {mode.upper()} mode | theme: {theme} (100% offline){ui.RESET}")
     lib_count = library_size()
     if lib_count:
         print(f"  {ui.GREEN}📚 Library: {lib_count} commands (Linux Command Library + tldr-pages){ui.RESET}")
     else:
         print(f"  {ui.GRAY}📚 Library: not built — run: python3 tools/build_library_tldr.py{ui.RESET}")
-    print(f"  {ui.GRAY}{len(patterns)} patterns, {len(recipes)} recipes, zero external dependencies{ui.RESET}")
+    print(f"  {ui.GRAY}{len(patterns)} patterns, {len(recipes)} recipes, native shell passthrough{ui.RESET}")
     print()
-    print("  Say what you want to do:")
+    print("  Say what you want in plain English OR run any real shell command:")
     for ex in ["install python", "what is grep", "check storage",
-               "push my project to github", "compress folder"]:
+               "ls -la", "git status", "!bash", "push my project to github"]:
         print(f"  {ui.GRAY}>{ui.RESET}  {ex}")
     print()
     print(f"  {ui.BOLD}Recipes:{ui.RESET}")
@@ -614,11 +694,12 @@ def print_help(mode: str):
         ("vernux stats",         "session summary"),
         ("vernux explain <cmd>", "explain any command"),
         ("vernux config mode",   "noob / learner / pro"),
+        ("vernux theme [name]",  "switch prompt theme (vernux/robby/power/minimal)"),
+        ("vernux shell enable",  "make VERNUX permanent in Termux on startup"),
         ("vernux recipes",       "list all recipes"),
         ("vernux library <cmd>",       "look up any command offline"),
         ("vernux library search <term>","keyword search across library"),
-        ("vernux library related <cmd>","find commands in same category"),
-        ("vernux library categories",  "list all categories"),
+        ("!<cmd> / ?<query>",    "force raw shell command / force VERNUX lookup"),
         ("vernux --version",     "show version"),
     ]:
         print(f"  {ui.CYAN}{cmd:<30}{ui.RESET} {ui.GRAY}{desc}{ui.RESET}")
@@ -705,9 +786,18 @@ def handle_cli_args(args: list) -> bool:
             cfg = load_config()
             lib_count = library_size()
             print(f"\n  Mode      : {ui.BOLD}{cfg.get('mode','noob').upper()}{ui.RESET}")
+            print(f"  Theme     : {cfg.get('theme', 'vernux')}")
             print(f"  Version   : v{VERSION} ({PHASE_NAME})")
             print(f"  Library   : {f'{lib_count} commands' if lib_count else 'not built'}")
             print(f"  First run : {cfg.get('first_run', False)}\n")
+        return True
+
+    if cmd == "theme":
+        handle_theme(" ".join(args[1:]), config_get("mode", "noob"))
+        return True
+
+    if cmd == "shell":
+        handle_shell(" ".join(args[1:]), config_get("mode", "noob"))
         return True
 
     if cmd == "explain":
@@ -734,19 +824,195 @@ def handle_cli_args(args: list) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Shell-mode routing (native passthrough + built-in cd/env + plain English)
+# ---------------------------------------------------------------------------
+_INTERACTIVE_COMMANDS = {
+    "nano", "vim", "nvim", "vi", "micro", "emacs", "htop", "top", "btop",
+    "less", "more", "man", "tmux", "screen", "ssh", "sftp", "ftp",
+    "sqlite3", "gdb", "zsh", "bash", "sh", "fish",
+}
+_BARE_REPL_COMMANDS = {"python", "python3", "node", "irb", "php"}
+_PROSE_AMBIGUOUS_CMDS = {
+    "install", "make", "find", "clear", "test", "which", "type", "date", "time",
+    "watch", "touch", "head", "tail", "cut", "sort", "split", "free", "who",
+    "id", "kill", "cat", "zip", "unzip", "rm", "cp", "mv", "mkdir", "ls",
+    "grep", "diff", "patch", "tar", "git", "pkg", "pip", "curl", "wget",
+    "ping", "echo", "df", "du", "ps", "pwd", "file", "stat", "sync", "sleep",
+    "read", "write", "open", "reset", "history", "alias",
+}
+_NATIVE_GIT_SUBCMDS = {
+    "add", "branch", "checkout", "commit", "diff", "fetch", "init", "log",
+    "merge", "pull", "push", "rebase", "remote", "reset", "restore", "show",
+    "stash", "status", "switch", "tag",
+}
+_SHELL_OP_RE = re.compile(r"(\|\||&&|[|;<>`]|\$\()")
+
+
+def classify_shell_input(user_input: str) -> tuple[str, str]:
+    """
+    Classify interactive prompt input as built-in shell control, native CLI
+    command passthrough, forced plain-English lookup, or standard VERNUX NLP.
+    """
+    text = user_input.strip()
+    if not text:
+        return "empty", ""
+
+    if text.startswith("!"):
+        return "forced_shell", text[1:].strip()
+
+    ask_m = re.match(r"^(?:\?|ask)\s+(.+)$", text, re.IGNORECASE)
+    if ask_m:
+        return "forced_ask", ask_m.group(1).strip()
+
+    cd_m = re.match(r"^cd(?:\s+(.*))?$", text)
+    if cd_m:
+        return "builtin_cd", (cd_m.group(1) or "").strip()
+
+    if re.match(r"^(?:export\s+[A-Za-z_][A-Za-z0-9_]*=.*|unset\s+[A-Za-z_][A-Za-z0-9_]*)$", text):
+        return "builtin_env", text
+
+    # Keep natural-language questions in Vernux rather than letting bash execute them
+    if _is_question(text):
+        return "vernux", text
+
+    if text.startswith(("./", "../", "/", "~/")) or _SHELL_OP_RE.search(text):
+        return "native_shell", text
+
+    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=\S+\s+\S+", text):
+        return "native_shell", text
+
+    try:
+        tokens = shlex.split(text)
+    except ValueError:
+        tokens = text.split()
+
+    if not tokens:
+        return "vernux", text
+
+    first_low = tokens[0].lower()
+    if first_low in _INTERACTIVE_COMMANDS:
+        return "native_shell", text
+
+    if first_low in _BARE_REPL_COMMANDS and len(tokens) == 1:
+        return "native_shell", text
+
+    if len(tokens) == 1 and first_low in {"clear", "pwd", "ls", "whoami"}:
+        return "native_shell", text
+
+    if shutil.which(tokens[0]):
+        has_flags = bool(re.search(r"(?:^|\s)--?[A-Za-z0-9]", text))
+        is_git_cli = first_low == "git" and len(tokens) >= 2 and tokens[1].lower() in _NATIVE_GIT_SUBCMDS
+        if first_low not in _PROSE_AMBIGUOUS_CMDS or has_flags or is_git_cli:
+            return "native_shell", text
+
+    return "vernux", text
+
+
+def _handle_builtin_cd(arg: str, session) -> int:
+    """Change directory in-process and update session CWD history."""
+    target_raw = arg.strip().strip("'\"")
+    cur_cwd = session.get_cwd()
+    prev_cwd = getattr(session, "_prev_cwd", cur_cwd)
+
+    if not target_raw or target_raw == "~":
+        candidate = os.path.expanduser("~")
+    elif target_raw == "-":
+        candidate = prev_cwd
+        print(f"  {ui.GRAY}{candidate}{ui.RESET}")
+    else:
+        expanded = os.path.expanduser(target_raw)
+        candidate = expanded if os.path.isabs(expanded) else os.path.normpath(os.path.join(cur_cwd, expanded))
+
+    if os.path.isdir(candidate):
+        session._prev_cwd = cur_cwd
+        session.update_cwd(candidate)
+        try:
+            os.chdir(candidate)
+        except OSError:
+            pass
+        session.last_exit_code = 0
+        return 0
+
+    ui.print_error(f"No such directory: {target_raw}")
+    session.last_exit_code = 1
+    return 1
+
+
+def _handle_builtin_env(command: str, session) -> int:
+    """Apply export KEY=VAL / unset KEY inside the VERNUX session."""
+    exp_m = re.match(r"^export\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$", command.strip())
+    if exp_m:
+        val = exp_m.group(2).strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        os.environ[exp_m.group(1)] = os.path.expandvars(val)
+        session.last_exit_code = 0
+        return 0
+
+    uns_m = re.match(r"^unset\s+([A-Za-z_][A-Za-z0-9_]*)$", command.strip())
+    if uns_m:
+        os.environ.pop(uns_m.group(1), None)
+        session.last_exit_code = 0
+        return 0
+
+    session.last_exit_code = 1
+    return 1
+
+
+def _execute_native_command(command: str, mode: str, session) -> int:
+    """Run a native shell command through VERNUX's safety shield with live TTY."""
+    if not command:
+        return 0
+
+    safety = classify(command, session.to_safety_context())
+    level = safety["level"]
+    if safety["hard_stop"]:
+        ui.print_safety_warning("skull", safety["reason"])
+        print(f"  {ui.RED}This command will not run.{ui.RESET}\n")
+        session.last_exit_code = 1
+        return 1
+
+    needs_confirm = (
+        level in ("red", "skull")
+        or (level == "yellow" and (mode == "noob" or bool(re.search(r"\brm\b", command))))
+    )
+    if needs_confirm:
+        ui.print_safety_warning(level, safety["reason"])
+        if not ui.confirm("Run this command?", require_yes=requires_explicit_yes(level)):
+            ui.print_info("Cancelled.")
+            session.last_exit_code = 1
+            return 1
+
+    code = run_interactive(command, cwd=session.get_cwd())
+    session.log_command(command, command, code)
+    return code
+
+
+# ---------------------------------------------------------------------------
 # REPL
 # ---------------------------------------------------------------------------
 def repl(mode: str):
     patterns = load_patterns()
     recipes  = load_recipes()
     lib_cnt  = library_size()
+    theme    = config_get("theme", "vernux")
+    session  = get_session()
+    rl_on    = sys.stdin.isatty() and setup_readline(session.get_cwd)
+
     lib_str  = f", {lib_cnt} library cmds" if lib_cnt else ""
-    print(f"  {ui.GRAY}VERNUX v{VERSION} — {mode.upper()} — "
-          f"{len(patterns)} patterns, {len(recipes)} recipes{lib_str} (offline). "
+    shell_note = " | exit → shell" if os.environ.get("VERNUX_ACTIVE") else ""
+    print(f"  {ui.GRAY}VERNUX v{VERSION} — {mode.upper()} | theme: {theme} — "
+          f"{len(patterns)} patterns, {len(recipes)} recipes{lib_str}{shell_note}. "
           f"'help' or 'exit'.{ui.RESET}\n")
-    prompt = ui.get_prompt(mode)
 
     while True:
+        prompt = render_prompt(
+            mode=mode,
+            theme=theme,
+            cwd=session.get_cwd(),
+            last_exit=session.last_exit_code,
+            for_readline=rl_on,
+        )
         try:
             user_input = input(prompt).strip()
         except (KeyboardInterrupt, EOFError):
@@ -758,7 +1024,6 @@ def repl(mode: str):
         lower = user_input.lower()
 
         if lower in ("exit", "quit", "bye", "q"):
-            session = get_session()
             summary = session.get_session_summary()
             if summary["commands_run"] > 0:
                 print(f"\n  {ui.GRAY}{summary['commands_run']} commands run this session. Goodbye.{ui.RESET}\n")
@@ -784,6 +1049,14 @@ def repl(mode: str):
         if lower in ("recipes", "list recipes"):
             print_recipes_list()
             continue
+        if lower == "theme" or lower.startswith("theme "):
+            arg = user_input.split(None, 1)[1] if " " in user_input else ""
+            theme = handle_theme(arg, mode)
+            continue
+        if lower == "shell" or lower.startswith("shell "):
+            arg = user_input.split(None, 1)[1] if " " in user_input else ""
+            handle_shell(arg, mode)
+            continue
         if lower in ("library", "lib") or lower.startswith(("library ", "lib ")):
             args_part = lower.split(None, 1)[1].strip() if " " in lower else ""
             handle_library(args_part, mode)
@@ -805,20 +1078,30 @@ def repl(mode: str):
         if sw:
             mode = sw.group(2)
             set_value("mode", mode)
-            prompt = ui.get_prompt(mode)
             ui.print_success(f"Switched to {mode.upper()} mode.", mode)
             continue
 
-        # Recipe check (priority)
+        route, payload = classify_shell_input(user_input)
+        if route == "builtin_cd":
+            _handle_builtin_cd(payload, session)
+            continue
+        if route == "builtin_env":
+            _handle_builtin_env(payload, session)
+            continue
+        if route in ("forced_shell", "native_shell"):
+            _execute_native_command(payload, mode, session)
+            continue
+
+        # Forced ask or natural language → Recipe check → Patterns → Offline fallback
+        query = payload if route == "forced_ask" else user_input
         profile = load_profile()
         brand   = profile.get("brand", "")
-        recipe  = match_recipe(lower)
+        recipe  = match_recipe(query.lower())
         if recipe:
             run_recipe(recipe, mode, brand)
             continue
 
-        # Single pattern → offline knowledge fallback
-        process_match(user_input, mode)
+        process_match(query, mode)
 
 
 # ---------------------------------------------------------------------------

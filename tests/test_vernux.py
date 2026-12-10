@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 import vernux
 from modules import PHASE, PHASE_NAME, VERSION, VERSION_INFO
-from modules import config, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, updater
+from modules import config, context, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, theme, updater
 from tools import build_db
 
 
@@ -299,6 +299,113 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
         merged = build_db._merge_by_key(existing, seeds, "id")
         self.assertEqual(len(merged), 2)
         self.assertEqual(merged[0]["command"], "echo a")
+
+
+class ThemeAndShellIntegrationTests(unittest.TestCase):
+    """Test Oh-My-Zsh-style themes, shell passthrough routing, and startup hooks."""
+
+    def test_render_all_themes_and_readline_wrapping(self):
+        for name in theme.THEMES:
+            prompt = theme.render_prompt(
+                mode="noob",
+                theme=name,
+                cwd=str(ROOT),
+                last_exit=1,
+                for_readline=True,
+            )
+            self.assertIn("\001", prompt)
+            self.assertIn("\002", prompt)
+            self.assertTrue(len(prompt) > 0)
+
+        vernux_prompt = theme.render_prompt(mode="learner", theme="vernux", cwd=str(ROOT), last_exit=0)
+        self.assertIn("VERNUX", vernux_prompt)
+        self.assertIn("Vernux", vernux_prompt)
+
+    def test_shell_integration_install_idempotent_and_remove(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc = Path(tmp) / ".zshrc"
+            rc.write_text('export ZSH="$HOME/.oh-my-zsh"\nZSH_THEME="robbyrussell"\n')
+            disabled = Path(tmp) / "shell_disabled"
+            disabled.write_text("1")
+
+            with mock.patch.object(theme, "DISABLED_FLAG", str(disabled)):
+                updated = theme.install_shell_integration(rc_files=[str(rc)], vernux_entry="/opt/vernux/vernux.py")
+                self.assertEqual(updated, [str(rc)])
+                content = rc.read_text()
+                self.assertIn('ZSH_THEME="robbyrussell"', content)
+                self.assertIn(theme.START_MARKER, content)
+                self.assertIn("VERNUX_ACTIVE", content)
+                self.assertFalse(disabled.exists())
+
+                # Re-running install replaces rather than duplicating hook block
+                theme.install_shell_integration(rc_files=[str(rc)], vernux_entry="/opt/vernux/vernux.py")
+                content2 = rc.read_text()
+                self.assertEqual(content2.count(theme.START_MARKER), 1)
+
+                status = theme.get_shell_status(rc_files=[str(rc)])
+                self.assertTrue(status["enabled"])
+
+                removed = theme.remove_shell_integration(rc_files=[str(rc)])
+                self.assertEqual(removed, [str(rc)])
+                content3 = rc.read_text()
+                self.assertNotIn(theme.START_MARKER, content3)
+                self.assertIn('ZSH_THEME="robbyrussell"', content3)
+
+    def test_classify_shell_input_native_vs_natural_language(self):
+        native_cases = [
+            ("!ls -la", "forced_shell"),
+            ("cd Vernux", "builtin_cd"),
+            ("export FOO=bar", "builtin_env"),
+            ("ls -la", "native_shell"),
+            ("git diff", "native_shell"),
+            ("python3 -V", "native_shell"),
+            ("echo hi | grep hi", "native_shell"),
+            ("./install.sh", "native_shell"),
+        ]
+        for raw, expected in native_cases:
+            route, _ = vernux.classify_shell_input(raw)
+            self.assertEqual(route, expected, f"Expected {expected} for {raw!r}, got {route!r}")
+
+        vernux_cases = [
+            "? check storage",
+            "install python",
+            "make folder myapp",
+            "find large files",
+            "why is my storage full",
+            "how to use grep",
+        ]
+        for raw in vernux_cases:
+            route, _ = vernux.classify_shell_input(raw)
+            self.assertIn(route, ("vernux", "forced_ask"), f"Expected Vernux route for {raw!r}, got {route!r}")
+
+    def test_native_execution_enforces_safety_and_cd_env(self):
+        sess = context.SessionContext()
+        orig_cwd = os.getcwd()
+        try:
+            with mock.patch.object(vernux, "run_interactive") as mock_ri:
+                with redirect_stdout(io.StringIO()):
+                    code = vernux._execute_native_command("rm -rf /", "pro", sess)
+                self.assertEqual(code, 1)
+                mock_ri.assert_not_called()
+
+            with mock.patch.object(vernux, "run_interactive", return_value=0) as mock_ri:
+                code = vernux._execute_native_command("echo hello", "noob", sess)
+                self.assertEqual(code, 0)
+                mock_ri.assert_called_once()
+                self.assertEqual(sess.last_exit_code, 0)
+
+            with tempfile.TemporaryDirectory() as tmp:
+                rc = vernux._handle_builtin_cd(tmp, sess)
+                self.assertEqual(rc, 0)
+                self.assertEqual(os.path.realpath(sess.get_cwd()), os.path.realpath(tmp))
+
+            rc_env = vernux._handle_builtin_env("export VERNUX_TEST_VAR=pure_data", sess)
+            self.assertEqual(rc_env, 0)
+            self.assertEqual(os.environ.get("VERNUX_TEST_VAR"), "pure_data")
+            vernux._handle_builtin_env("unset VERNUX_TEST_VAR", sess)
+            self.assertNotIn("VERNUX_TEST_VAR", os.environ)
+        finally:
+            os.chdir(orig_cwd)
 
 
 if __name__ == "__main__":

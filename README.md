@@ -43,6 +43,7 @@ That's it. The installer:
 - Builds the pattern, package, and offline command databases
 - Profiles your device (RAM, brand, Android version)
 - Runs 100% offline with zero AI models or API keys (instant startup)
+- Optional always-on Termux shell + Oh-My-Zsh-style prompt themes (`vernux`, `robby`, `power`, `minimal`)
 - Creates a `vernux` command you can run from anywhere
 
 **Requirements:** Android device with [Termux](https://f-droid.org/en/packages/com.termux/) from F-Droid (not Play Store), Python 3.8+
@@ -53,6 +54,8 @@ That's it. The installer:
 
 ```bash
 vernux                        # start VERNUX
+vernux shell enable           # open VERNUX permanently when Termux starts
+vernux theme robby            # pick prompt theme (vernux / robby / power / minimal)
 vernux doctor                 # check your full setup (20 checks)
 vernux update                 # update VERNUX + refresh data files
 vernux stats                  # session summary
@@ -66,18 +69,21 @@ vernux recipes                # list all built-in recipes
 vernux --version              # show version
 ```
 
-Once inside VERNUX, just type what you want:
+Once inside VERNUX, mix plain English and real shell commands seamlessly:
 
 ```
-VERNUX 🟢 > install nodejs
-VERNUX 🟢 > what is chmod
-VERNUX 🟢 > compress my folder
-VERNUX 🟢 > push my project to github
-VERNUX 🟢 > backup termux to sdcard
-VERNUX 🟢 > make termux look good
-VERNUX 🟢 > what does ripgrep do
-VERNUX 🟢 > search for text in files
+VERNUX 🟢 ~/projects (main) ❯ install nodejs
+VERNUX 🟢 ~/projects (main) ❯ ls -la
+VERNUX 🟢 ~/projects (main) ❯ what is chmod
+VERNUX 🟢 ~/projects (main) ❯ push my project to github
+VERNUX 🟢 ~/projects (main) ❯ !bash
 ```
+
+### Permanent Termux Shell & Prompt Themes
+Make VERNUX feel built into Termux just like Oh My Zsh:
+- **`vernux shell enable`** — adds an interactive, recursion-safe hook to `~/.zshrc` / `~/.bashrc` so Termux boots straight into your VERNUX prompt (`exit` anytime drops back to Zsh/Bash, or launch with `VERNUX_SKIP=1 zsh` to bypass once).
+- **`vernux theme <name>`** — switch between `vernux`, `robby`, `power`, and `minimal` prompt styles with live git branch/dirty indicators, exit status, arrow-key history, and tab completion.
+- **Native command passthrough** — `cd`, `export`, `ls -la`, `git diff`, `nano`, `vim`, pipes (`|`), and `./scripts` execute natively with full TTY and safety checks, while `!<cmd>` forces raw shell and `?<query>` forces VERNUX lookup.
 
 ---
 

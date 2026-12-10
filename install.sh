@@ -151,9 +151,13 @@ fi
 # ---------------------------------------------------------------------------
 # Use $PREFIX/bin (standard Termux bin path) with hardcoded fallback
 VERNUX_BIN="${PREFIX:-/data/data/com.termux/files/usr}/bin/vernux"
+VERNUX_SHEBANG="/usr/bin/env bash"
+if [ -x "${PREFIX:-/data/data/com.termux/files/usr}/bin/bash" ]; then
+    VERNUX_SHEBANG="${PREFIX:-/data/data/com.termux/files/usr}/bin/bash"
+fi
 cat > "$VERNUX_BIN" << BINEOF
-#!/usr/bin/env bash
-cd "$INSTALL_DIR" && python3 vernux.py "\$@"
+#!$VERNUX_SHEBANG
+python3 "$INSTALL_DIR/vernux.py" "\$@"
 BINEOF
 
 if chmod +x "$VERNUX_BIN" 2>/dev/null; then
@@ -164,8 +168,24 @@ fi
 
 # Always add alias as a reliable fallback (harmless if binary works too)
 if ! grep -q "alias vernux=" "$HOME/.bashrc" 2>/dev/null; then
-    echo "alias vernux='cd $INSTALL_DIR && python3 vernux.py'" >> "$HOME/.bashrc"
+    echo "alias vernux='python3 \"$INSTALL_DIR/vernux.py\"'" >> "$HOME/.bashrc"
     warn "Added 'vernux' alias to ~/.bashrc — run: source ~/.bashrc"
+fi
+
+# ---------------------------------------------------------------------------
+# Step 9b: Optional permanent Termux shell (Oh-My-Zsh-style auto-launch)
+# ---------------------------------------------------------------------------
+echo ""
+ENABLE_SHELL="n"
+if [ -t 0 ]; then
+    read -p "  Make VERNUX open automatically whenever Termux starts? [y/N] " ENABLE_SHELL || true
+elif [ -r /dev/tty ]; then
+    read -p "  Make VERNUX open automatically whenever Termux starts? [y/N] " ENABLE_SHELL < /dev/tty || true
+fi
+if echo "$ENABLE_SHELL" | grep -qiE "^y(es)?$"; then
+    python3 "$INSTALL_DIR/vernux.py" shell enable
+else
+    info "You can enable this anytime with: vernux shell enable"
 fi
 
 # ---------------------------------------------------------------------------
@@ -179,7 +199,8 @@ echo ""
 echo -e "  100% offline data engine — no models, no API keys, instant startup."
 echo ""
 echo -e "  Start VERNUX: ${CYAN}vernux${RESET}"
-echo -e "  Or:           ${CYAN}cd $INSTALL_DIR && python3 vernux.py${RESET}"
+echo -e "  Permanent:    ${CYAN}vernux shell enable${RESET}  |  Themes: ${CYAN}vernux theme${RESET}"
+echo -e "  Manual run:   ${CYAN}python3 $INSTALL_DIR/vernux.py${RESET}"
 echo ""
 echo -e "  Run ${CYAN}vernux doctor${RESET} to verify your setup."
 echo ""

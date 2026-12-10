@@ -14,6 +14,7 @@ This file explains every update in simple language, no coding knowledge needed.
 - **Smarter plain-English matching.** Saying things like `"create new directory myapp"`, `"how much disk space left"`, `"install yt-dlp"`, or `"unzip archive.zip"` now works cleanly without getting confused by extra words or double `.zip.zip` extensions.
 - **Automatic Termux package fixes actually run.** Typing `install gcc` now actually installs `clang`, and typing an unavailable package like `code` stops with a helpful explanation instead of failing in `apt`.
 - **Natural questions work offline.** Questions like `"how to use grep"` now look up VERNUX's built-in command cards directly.
+- **Permanent Termux shell & Oh-My-Zsh-style themes.** Enable `vernux shell enable` so Termux opens straight into VERNUX (`VERNUX 🟢 ~ (main) ❯`), switch themes with `theme vernux` / `robby` / `power` / `minimal`, use arrow-key history + Tab completion, and run normal commands (`cd`, `ls -la`, `nano`, `git diff`) natively alongside plain English (`exit` drops back to Zsh anytime).
 
 ### What was fixed
 - **Installer no longer overwrites the pattern database.** Previously, running `build_db.py` during install trimmed 151 built-in patterns down to 31 seeds; now it preserves all curated patterns and packages.

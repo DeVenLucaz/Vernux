@@ -52,6 +52,10 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
 - **First-class offline question & knowledge fallback (`vernux.py`):**
   - Wired `try_question_lookup()` and fixed `library_auto_suggest()` to search built-in `COMMAND_DICT` even when `data/library.json` hasn't been fetched yet.
   - Wired `packages.py` name remapping and unavailability blocking into `process_match()` (`_apply_package_intelligence()`), so e.g. `install gcc` executes `pkg install clang -y`.
+- **Always-On Termux Shell & Prompt Themes (`modules/theme.py`, `vernux.py`, `modules/executor.py`):**
+  - Added Oh-My-Zsh-inspired prompt themes (`vernux`, `robby`, `power`, `minimal`) with shortened `~` paths, live git branch + dirty status, mode badge, last-command exit indicator, persistent arrow-key history (`~/.vernux/history`), and readline tab completion (`theme <name>` / `vernux theme`).
+  - Added native shell passthrough (`run_interactive` with full live TTY for `nano`/`vim`/`htop`/pipes), built-in in-process `cd` & `export`/`unset`, `!cmd` raw override, `?query` forced lookup, and Vernux Safety Shield protection across native passthrough commands.
+  - Added `vernux shell enable` / `disable` / `status` managing an interactive, recursion-safe startup hook (`VERNUX_ACTIVE`, `VERNUX_SKIP`) in `~/.zshrc` / `~/.bashrc` and preserving the user's starting directory in `SessionContext` and `$PREFIX/bin/vernux`.
 - **Tests & CI:**
   - Added stdlib `unittest` suite in `tests/test_vernux.py` covering datasets, matcher, recipes, safety, package resolution, doctor checks, updater, and CLI flows.
   - Added `.github/workflows/ci.yml` with explicit least-privilege `permissions: contents: read`.

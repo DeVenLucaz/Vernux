@@ -11,11 +11,15 @@ class SessionContext:
     In-memory only — not persisted across restarts.
     """
     def __init__(self):
-        self.cwd                  = os.path.expanduser("~")
+        try:
+            self.cwd = os.getcwd()
+        except OSError:
+            self.cwd = os.path.expanduser("~")
         self.vernux_created_files = set()
         self.installed_packages   = set()
         self.recipe_state         = {}   # {recipe_id: {step: int, done: bool}}
         self.command_history      = []   # [(input, command, exit_code)]
+        self.last_exit_code       = 0
 
     def update_cwd(self, new_path: str):
         if new_path and os.path.isdir(new_path):
@@ -34,6 +38,7 @@ class SessionContext:
         return filepath in self.vernux_created_files
 
     def log_command(self, user_input: str, command: str, exit_code: int):
+        self.last_exit_code = exit_code
         self.command_history.append((user_input, command, exit_code))
 
     def to_safety_context(self) -> dict:
