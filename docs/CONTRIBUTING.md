@@ -91,11 +91,10 @@ git push origin your-feature-name
 ### What the CI Checks
 
 Every pull request runs:
-- Python syntax check on all `.py` files
-- JSON validation on all data files
-- Minimum count checks (patterns ≥100, recipes ≥5)
-- Recipe schema validation
-- build_db.py smoke test
+- Python syntax check on all `.py` files (`vernux.py`, `modules/*.py`, `tools/*.py`, `tests/*.py`)
+- Full offline unit test suite & JSON/schema validation (`python3 -m unittest discover -s tests -v`)
+- Minimum count checks (patterns ≥150, recipes ≥10, packages ≥50)
+- Zero leftover AI module/model references in runtime code
 
 ---
 
@@ -117,18 +116,19 @@ modules/
   recipes.py            Multi-step workflow engine
   notify.py             Long task notices + brand warnings
   context.py            Session state tracking
-  interpreter.py        Local LLM fallback (llama.cpp)
-  updater.py            Self-update + data refresh
-  doctor.py             Health check (23 checks)
+  updater.py            Self-update + offline data refresh
+  doctor.py             Health check (20 checks)
 data/
   patterns.json         151 curated NL patterns
   pkg_cache.json        62 Termux packages with metadata
   recipes.json          10 built-in recipes
   universal/
     reality_bridge/     Android/Termux scenario JSON files
-models.json             5 curated GGUF model definitions
+tests/
+  test_vernux.py        Offline unittest suite
 tools/
-  build_db.py           Data ingestion + build pipeline
+  build_db.py           Data validation + non-destructive seed merge
+  build_library_tldr.py Offline command library builder (tldr-pages)
 ```
 
 ---

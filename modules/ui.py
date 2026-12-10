@@ -307,7 +307,7 @@ def print_device_card(profile: dict):
 
 
 # ---------------------------------------------------------------------------
-# Spinner (for LLM calls — Phase 4, stub here)
+# Spinner (for long operations)
 # ---------------------------------------------------------------------------
 
 class Spinner:

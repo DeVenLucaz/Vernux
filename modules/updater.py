@@ -1,28 +1,29 @@
 # =============================================================================
-# modules/updater.py — Self-Update & Package Cache Refresh
-# Version: 0.6.0 | Phase 5 — Polish & Release
+# modules/updater.py — Self-Update & Offline Knowledge Refresh
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 
-import os
 import json
+import os
+import shutil
 import subprocess
-import re
 import sys
+import urllib.error
+import urllib.request
 
-VERNUX_DIR   = os.path.expanduser("~/.vernux")
-INSTALL_DIR  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GITHUB_API   = "https://api.github.com/repos/DeVenLucaz/Vernux/releases/latest"
-RAW_BASE     = "https://raw.githubusercontent.com/DeVenLucaz/Vernux/main"
-PKG_CACHE_URL = f"{RAW_BASE}/data/pkg_cache.json"
-PATTERNS_URL  = f"{RAW_BASE}/data/patterns.json"
-RECIPES_URL   = f"{RAW_BASE}/data/recipes.json"
+VERNUX_DIR  = os.path.expanduser("~/.vernux")
+INSTALL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GITHUB_API  = "https://api.github.com/repos/DeVenLucaz/Vernux/releases/latest"
+RAW_BASE    = "https://raw.githubusercontent.com/DeVenLucaz/Vernux"
+DEFAULT_REF = "main"
 
 
-def _run(cmd: str, capture: bool = True) -> tuple[str, int]:
+def _run(argv: list[str], capture: bool = True, timeout: int = 30) -> tuple[str, int]:
+    """Run a subprocess without a shell."""
     try:
         r = subprocess.run(
-            cmd, shell=True, capture_output=capture,
-            text=True, timeout=30
+            argv, shell=False, capture_output=capture,
+            text=True, timeout=timeout,
         )
         return r.stdout.strip(), r.returncode
     except subprocess.TimeoutExpired:
@@ -31,21 +32,47 @@ def _run(cmd: str, capture: bool = True) -> tuple[str, int]:
         return str(e), -1
 
 
+def _fetch_raw(url: str, timeout: int = 20) -> str | None:
+    """Fetch raw UTF-8 content from a URL using stdlib urllib."""
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": f"Vernux/{get_current_version()}"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if getattr(resp, "status", 200) >= 400:
+                return None
+            data = resp.read().decode("utf-8", errors="replace")
+            return data if data.strip() else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
 def _fetch_json(url: str) -> dict | None:
-    """Fetch JSON from a URL via curl."""
-    out, code = _run(f"curl -s --max-time 15 '{url}'")
-    if code != 0 or not out:
+    """Fetch and parse JSON from a URL."""
+    raw = _fetch_raw(url, timeout=15)
+    if not raw:
         return None
     try:
-        return json.loads(out)
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
     except json.JSONDecodeError:
         return None
 
 
-def _fetch_raw(url: str) -> str | None:
-    """Fetch raw content from a URL."""
-    out, code = _run(f"curl -s --max-time 30 '{url}'")
-    return out if code == 0 and out else None
+def _atomic_write_json(path: str, data: dict):
+    """Write JSON via a sibling temp file so partial failures never corrupt data."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp_path = f"{path}.tmp"
+    with open(tmp_path, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp_path, path)
+
+
+def _resolve_raw_base(release_tag: str = "") -> str:
+    """Pin raw data fetches to the latest published release tag when available."""
+    ref = release_tag.strip() or DEFAULT_REF
+    return f"{RAW_BASE}/{ref}"
 
 
 def get_current_version() -> str:
@@ -71,7 +98,7 @@ def compare_versions(current: str, latest: str) -> bool:
 def check_for_update() -> dict:
     """
     Check GitHub releases API for a newer version.
-    Returns {available: bool, latest_version: str, current_version: str, url: str}
+    Returns {available: bool, latest_version: str, current_version: str, tag_name: str, url: str}
     """
     current = get_current_version()
     data    = _fetch_json(GITHUB_API)
@@ -81,17 +108,20 @@ def check_for_update() -> dict:
             "available":       False,
             "latest_version":  current,
             "current_version": current,
+            "tag_name":        "",
             "url":             "",
-            "error":           "Could not reach GitHub — check your internet."
+            "error":           "Could not reach GitHub — check your internet.",
         }
 
-    latest = data.get("tag_name", "").lstrip("v")
-    url    = data.get("html_url", "")
+    tag_name = data.get("tag_name", "")
+    latest   = tag_name.lstrip("v")
+    url      = data.get("html_url", "")
 
     return {
         "available":       compare_versions(current, latest),
         "latest_version":  latest,
         "current_version": current,
+        "tag_name":        tag_name,
         "url":             url,
         "error":           "",
     }
@@ -102,103 +132,68 @@ def do_code_update() -> dict:
     Pull latest code from GitHub via git pull.
     Returns {ok: bool, message: str}
     """
-    # Check git available
-    _, code = _run("command -v git")
-    if code != 0:
+    if not shutil.which("git"):
         return {"ok": False, "message": "git not found. Run: pkg install git"}
 
-    # Check if we're in a git repo
-    _, git_code = _run(f"git -C '{INSTALL_DIR}' rev-parse --git-dir")
+    _, git_code = _run(["git", "-C", INSTALL_DIR, "rev-parse", "--git-dir"])
     if git_code != 0:
         return {"ok": False, "message": "VERNUX directory is not a git repo. Re-install with install.sh"}
 
-    # Pull
-    out, code = _run(f"git -C '{INSTALL_DIR}' pull --ff-only")
+    out, code = _run(["git", "-C", INSTALL_DIR, "pull", "--ff-only"])
     if code == 0:
         if "Already up to date" in out:
             return {"ok": True, "message": "Already up to date."}
         return {"ok": True, "message": f"Updated successfully.\n{out[:200]}"}
-    else:
-        return {"ok": False, "message": f"git pull failed: {out[:200]}"}
+    return {"ok": False, "message": f"git pull failed: {out[:200]}"}
 
 
-def refresh_pkg_cache() -> dict:
-    """
-    Fetch latest pkg_cache.json from GitHub.
-    Returns {ok: bool, count: int, message: str}
-    """
-    raw = _fetch_raw(PKG_CACHE_URL)
+def _refresh_data_file(rel_path: str, top_key: str, label: str,
+                       reload_cb=None, raw_base: str | None = None) -> dict:
+    """Fetch, validate, atomically write, and clear cache for one JSON dataset."""
+    base = raw_base or _resolve_raw_base()
+    url  = f"{base}/{rel_path}"
+    raw  = _fetch_raw(url, timeout=30)
     if not raw:
-        return {"ok": False, "count": 0, "message": "Could not fetch package cache from GitHub."}
-
+        return {"ok": False, "count": 0, "message": f"Could not fetch {label}."}
     try:
-        data = json.loads(raw)
-        packages = data.get("packages", [])
-        if len(packages) == 0:
-            return {"ok": False, "count": 0, "message": "Fetched empty package cache."}
-
-        cache_path = os.path.join(INSTALL_DIR, "data", "pkg_cache.json")
-        with open(cache_path, "w") as f:
-            json.dump(data, f, indent=2)
-
-        # Reload in-memory cache
-        try:
-            import modules.packages as pkg_module
-            pkg_module._PKG_CACHE = None
-        except Exception:
-            pass
-
-        return {"ok": True, "count": len(packages), "message": f"Package cache updated: {len(packages)} packages."}
+        data  = json.loads(raw)
+        items = data.get(top_key, []) if isinstance(data, dict) else []
+        if not isinstance(items, list) or len(items) == 0:
+            return {"ok": False, "count": 0, "message": f"Empty {label} received."}
+        target = os.path.join(INSTALL_DIR, rel_path)
+        _atomic_write_json(target, data)
+        if reload_cb:
+            try:
+                reload_cb()
+            except Exception:
+                pass
+        return {"ok": True, "count": len(items), "message": f"{label.capitalize()} updated: {len(items)}."}
     except Exception as e:
-        return {"ok": False, "count": 0, "message": f"Failed to parse package cache: {e}"}
+        return {"ok": False, "count": 0, "message": f"Failed to parse {label}: {e}"}
 
 
-def refresh_patterns() -> dict:
+def refresh_pkg_cache(raw_base: str | None = None) -> dict:
+    """Fetch latest pkg_cache.json from GitHub."""
+    def _clear():
+        import modules.packages as pkg_module
+        pkg_module._PKG_CACHE = None
+    return _refresh_data_file("data/pkg_cache.json", "packages", "package cache", _clear, raw_base)
+
+
+def refresh_patterns(raw_base: str | None = None) -> dict:
     """Fetch latest patterns.json from GitHub."""
-    raw = _fetch_raw(PATTERNS_URL)
-    if not raw:
-        return {"ok": False, "count": 0, "message": "Could not fetch patterns."}
-    try:
-        data     = json.loads(raw)
-        patterns = data.get("patterns", [])
-        if not patterns:
-            return {"ok": False, "count": 0, "message": "Empty patterns received."}
-        path = os.path.join(INSTALL_DIR, "data", "patterns.json")
-        with open(path, "w") as f:
-            json.dump(data, f, indent=2)
-        # Reload matcher cache
-        try:
-            import modules.matcher as matcher
-            matcher._PATTERNS_CACHE = None
-        except Exception:
-            pass
-        return {"ok": True, "count": len(patterns), "message": f"Patterns updated: {len(patterns)}."}
-    except Exception as e:
-        return {"ok": False, "count": 0, "message": f"Failed: {e}"}
+    def _clear():
+        import modules.matcher as matcher
+        matcher._PATTERNS_CACHE = None
+    return _refresh_data_file("data/patterns.json", "patterns", "patterns", _clear, raw_base)
 
 
-def refresh_recipes() -> dict:
+def refresh_recipes(raw_base: str | None = None) -> dict:
     """Fetch latest recipes.json from GitHub."""
-    raw = _fetch_raw(RECIPES_URL)
-    if not raw:
-        return {"ok": False, "count": 0, "message": "Could not fetch recipes."}
-    try:
-        data    = json.loads(raw)
-        recipes = data.get("recipes", [])
-        if not recipes:
-            return {"ok": False, "count": 0, "message": "Empty recipes received."}
-        path = os.path.join(INSTALL_DIR, "data", "recipes.json")
-        with open(path, "w") as f:
-            json.dump(data, f, indent=2)
-        # Reload recipe cache
-        try:
-            import modules.recipes as rec
-            rec._RECIPES_CACHE = None
-        except Exception:
-            pass
-        return {"ok": True, "count": len(recipes), "message": f"Recipes updated: {len(recipes)}."}
-    except Exception as e:
-        return {"ok": False, "count": 0, "message": f"Failed: {e}"}
+    def _clear():
+        import modules.recipes as rec
+        rec._RECIPES_CACHE = None
+    return _refresh_data_file("data/recipes.json", "recipes", "recipes", _clear, raw_base)
 
 
 def refresh_library(verbose: bool = True) -> dict:
@@ -221,9 +216,8 @@ def refresh_library(verbose: bool = True) -> dict:
         )
         if result.returncode == 0:
             return {"ok": True, "message": "Library refreshed"}
-        else:
-            err = (result.stderr or result.stdout or "unknown error").strip()[:120]
-            return {"ok": False, "message": err}
+        err = (result.stderr or result.stdout or "unknown error").strip()[:120]
+        return {"ok": False, "message": err}
     except subprocess.TimeoutExpired:
         return {"ok": False, "message": "Library refresh timed out"}
     except Exception as e:
@@ -233,9 +227,9 @@ def refresh_library(verbose: bool = True) -> dict:
 def run_full_update(verbose: bool = True) -> dict:
     """
     Full update pipeline:
-      1. Check for new code version
-      2. Pull if available
-      3. Refresh pkg_cache, patterns, recipes, library regardless
+      1. Check for new release version
+      2. Pull code if newer release is available
+      3. Refresh pkg_cache, patterns, recipes, library cleanly
     Returns summary dict.
     """
     results = {
@@ -247,23 +241,21 @@ def run_full_update(verbose: bool = True) -> dict:
         "version_check": None,
     }
 
-    # Version check
     ver_info = check_for_update()
     results["version_check"] = ver_info
+    raw_base = _resolve_raw_base(ver_info.get("tag_name", ""))
 
-    # Code update
     if ver_info.get("available"):
         results["code_update"] = do_code_update()
     else:
         results["code_update"] = {
             "ok": True,
-            "message": f"Code up to date (v{ver_info['current_version']})"
+            "message": f"Code up to date (v{ver_info['current_version']})",
         }
 
-    # Always refresh data files
-    results["pkg_cache"] = refresh_pkg_cache()
-    results["patterns"]  = refresh_patterns()
-    results["recipes"]   = refresh_recipes()
-    results["library"]   = refresh_library()
+    results["pkg_cache"] = refresh_pkg_cache(raw_base=raw_base)
+    results["patterns"]  = refresh_patterns(raw_base=raw_base)
+    results["recipes"]   = refresh_recipes(raw_base=raw_base)
+    results["library"]   = refresh_library(verbose=verbose)
 
     return results

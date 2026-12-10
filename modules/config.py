@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/config.py — User Configuration Manager
-# Version: 0.1.0 | Phase 0 — Foundation
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json
@@ -9,14 +9,14 @@ import os
 CONFIG_DIR  = os.path.expanduser("~/.vernux")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 
+DEPRECATED_KEYS = ("llm_enabled", "llm_model")
+
 DEFAULTS = {
     "mode":         "noob",
     "first_run":    True,
     "ssh_key_done": False,
-    "llm_enabled":  False,
-    "llm_model":    None,
     "lang":         "en",
-    "version":      "0.1.0"
+    "version":      "0.9.0",
 }
 
 
@@ -29,7 +29,10 @@ def load_config() -> dict:
             saved = json.load(f)
         # Merge: defaults first, then saved values on top
         merged = dict(DEFAULTS)
-        merged.update(saved)
+        if isinstance(saved, dict):
+            merged.update(saved)
+        for key in DEPRECATED_KEYS:
+            merged.pop(key, None)
         return merged
     except (json.JSONDecodeError, IOError):
         return dict(DEFAULTS)

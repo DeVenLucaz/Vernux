@@ -4,10 +4,11 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Termux-green.svg)]()
-[![Version](https://img.shields.io/badge/Version-v0.8.0-orange.svg)]()
+[![Version](https://img.shields.io/badge/Version-v0.9.0-orange.svg)]()
 [![Patterns](https://img.shields.io/badge/Patterns-151%2B-brightgreen.svg)]()
 [![Library](https://img.shields.io/badge/Library-700%2B%20commands-blue.svg)]()
 [![Recipes](https://img.shields.io/badge/Recipes-10-brightgreen.svg)]()
+[![100% Offline](https://img.shields.io/badge/Engine-Pure%20Data%20(100%25%20Offline)-brightgreen.svg)]()
 [![Free Forever](https://img.shields.io/badge/Free-Forever-brightgreen.svg)]()
 
 ---
@@ -39,9 +40,9 @@ curl -fsSL https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh |
 That's it. The installer:
 - Checks Python 3.8+ and git
 - Clones VERNUX to `~/vernux/`
-- Builds the pattern and package databases
+- Builds the pattern, package, and offline command databases
 - Profiles your device (RAM, brand, Android version)
-- Optionally downloads a local AI model (no internet needed after install)
+- Runs 100% offline with zero AI models or API keys (instant startup)
 - Creates a `vernux` command you can run from anywhere
 
 **Requirements:** Android device with [Termux](https://f-droid.org/en/packages/com.termux/) from F-Droid (not Play Store), Python 3.8+
@@ -52,17 +53,16 @@ That's it. The installer:
 
 ```bash
 vernux                        # start VERNUX
-vernux doctor                 # check your full setup (23 checks)
+vernux doctor                 # check your full setup (20 checks)
 vernux update                 # update VERNUX + refresh data files
 vernux stats                  # session summary
 vernux config mode learner    # change mode (noob / learner / pro)
-vernux explain grep           # explain any command (500+ offline)
+vernux explain grep           # explain any command (offline)
 vernux library grep           # full command reference card
-vernux library search <term>  # search across 500+ commands
+vernux library search <term>  # search across 700+ commands
 vernux library related grep   # find commands in the same category
 vernux library categories     # browse all command categories
 vernux recipes                # list all built-in recipes
-vernux ai-setup               # configure AI backend (API key or local model)
 vernux --version              # show version
 ```
 
@@ -121,7 +121,7 @@ VERNUX 🟡 > library related curl
 VERNUX 🟡 > library categories
 ```
 
-When you type something VERNUX doesn't recognise as a task, it automatically checks the library for matching commands and shows you what it knows — before giving up or asking the AI.
+When you type something VERNUX doesn't recognise as a task, it automatically checks its built-in command dictionary, offline library, and related recipes before falling back to closest pattern hints.
 
 The offline command library (710+ commands) is built automatically during install and refreshed on every `vernux update`. No manual steps needed.
 
@@ -164,10 +164,9 @@ VERNUX 🟡 > how does git stash work
 VERNUX 🟡 > explain search download
 ```
 
-Explanation lookup uses a three-layer system:
+Explanation lookup uses a two-layer offline system:
 1. **Built-in dictionary** — 60+ Termux-curated entries with full noob/learner/pro depth
-2. **Offline library** — 710+ commands from Linux Command Library + tldr-pages (built at install)
-3. **AI fallback** — local model or API, if both layers miss (see [AI section](#ai-optional))
+2. **Offline library** — 700+ commands from Linux Command Library + tldr-pages (built at install)
 
 ---
 
@@ -207,67 +206,15 @@ On low-RAM devices, VERNUX warns before installing heavy packages and suggests l
 
 ---
 
-## AI (Optional)
-
-When pattern matching doesn't know how to handle something, VERNUX falls back to AI. You have two options — use either, or both.
-
-### Option 1 — Any API provider
-
-Connect VERNUX to any AI service with an API key. No model download, no storage needed, works instantly.
-
-```bash
-# Inside VERNUX or from terminal:
-ai-setup
-```
-
-Supported providers out of the box:
-
-| Provider | Free tier | Notes |
-|---|---|---|
-| OpenRouter | ✅ Yes | Free models (Mistral 7B etc.) — [openrouter.ai/keys](https://openrouter.ai/keys) |
-| Groq | ✅ Yes | Fast free Llama 3 — [console.groq.com/keys](https://console.groq.com/keys) |
-| Google Gemini | ✅ Yes (quota) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
-| xAI Grok | ❌ Paid | [console.x.ai](https://console.x.ai) |
-| OpenAI (ChatGPT) | ❌ Paid | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
-| Anthropic Claude | ❌ Paid | [console.anthropic.com](https://console.anthropic.com) |
-| Mistral | ❌ Paid | [console.mistral.ai](https://console.mistral.ai) |
-| Custom URL | — | Ollama, LM Studio, llama.cpp server, any OpenAI-compatible endpoint |
-
-**Privacy:** your key is stored in `~/.vernux/api_keys.json` with `chmod 600` (readable only by you). It is never sent anywhere except the provider you choose. VERNUX shows a one-time notice explaining this before asking for your key. Remove it anytime with `ai-setup`.
-
-### Option 2 — Local model (fully offline)
-
-Run AI on your phone with no internet, no API, no cost. Requires [llamdrop](https://github.com/ypatole035-ai/llamdrop) to be installed — VERNUX uses llamdrop's binary and models directly, so there's no duplication if you already have it.
-
-```bash
-# Install llamdrop first, then:
-vernux install-model
-```
-
-VERNUX picks the right model for your device's RAM:
-
-| RAM | Model | Download |
-|---|---|---|
-| < 2 GB | Qwen2.5-Coder 1.5B Q4 | ~1 GB |
-| 2–4 GB | Qwen2.5-Coder 1.5B Q6 or 3B Q4 | ~1.2–1.9 GB |
-| 4 GB+ | Phi-4 Mini Q4/Q6 | ~2.4–3.1 GB |
-
-If you already have llamdrop with a model downloaded, VERNUX detects it automatically — no setup needed.
-
-AI-generated commands always go through safety classification and require your confirmation before running.
-
----
-
 ## Requirements
 
 | Requirement | Notes |
 |---|---|
 | Android | Any version supported by Termux |
 | Termux | Install from [F-Droid](https://f-droid.org/en/packages/com.termux/) — NOT Play Store |
-| Python | 3.8+ — `pkg install python3` |
-| Storage | ~50MB for VERNUX + ~1GB if you want a local AI model |
-| Internet | Only for install and `vernux update` — runs fully offline after |
-| llamdrop | Optional — needed only for local AI model ([install](https://github.com/ypatole035-ai/llamdrop)) |
+| Python | 3.8+ — `pkg install python3` (stdlib only — zero pip dependencies) |
+| Storage | ~20MB for VERNUX + offline command library (no multi-GB models) |
+| Internet | Only for install and `vernux update` — runs 100% offline after |
 
 ---
 
@@ -279,11 +226,12 @@ AI-generated commands always go through safety classification and require your c
 | 1 | Core Engine | ✅ Complete |
 | 2 | Knowledge Base | ✅ Complete |
 | 3 | Recipes | ✅ Complete |
-| 4 | Local AI | ✅ Complete |
+| 4 | Local AI | ♻️ Retired in v0.9.0 |
 | 5 | Polish & Release | ✅ Complete |
 | 6 | Library Enrichment | ✅ Complete (v0.7.x) |
-| **7** | **Unified AI Backend** | **✅ Complete (v0.8.0)** |
-| 8 | Community | 🔄 Planned |
+| 7 | Unified AI Backend | ♻️ Retired in v0.9.0 |
+| **8** | **Pure Data Engine** | **✅ Complete (v0.9.0)** |
+| 9 | Community | 🔄 Planned |
 
 ---
 

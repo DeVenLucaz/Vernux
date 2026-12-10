@@ -154,7 +154,7 @@ def resolve_name(common_name: str) -> tuple[str | None, bool]:
     key = common_name.lower().strip()
     if key in NAME_MAP:
         real = NAME_MAP[key]
-        was_remapped = (real != key)
+        was_remapped = (real is not None and real != key)
         return real, was_remapped
     # No mapping needed — use as-is
     return common_name, False

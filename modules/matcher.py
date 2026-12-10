@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/matcher.py — Natural Language Pattern Matching Engine
-# Version: 0.2.0 | Phase 1 — Core Engine
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json
@@ -24,6 +24,54 @@ STOP_WORDS = {
     "show", "give", "tell", "find", "put", "set",
     # Question words — prevent "what is grep" matching pattern commands
     "what", "which", "who", "does", "explain", "mean", "why", "when",
+}
+
+# Lightweight deterministic synonym & inflection map (pure-data normalization)
+SYNONYMS = {
+    "folders":      "folder",
+    "directory":    "folder",
+    "directories":  "folder",
+    "dir":          "folder",
+    "dirs":         "folder",
+    "files":        "file",
+    "packages":     "package",
+    "pkgs":         "package",
+    "pkg":          "package",
+    "repos":        "repository",
+    "repo":         "repository",
+    "repositories": "repository",
+    "processes":    "process",
+    "procs":        "process",
+    "proc":         "process",
+    "programs":     "process",
+    "program":      "process",
+    "apps":         "package",
+    "deleting":     "delete",
+    "remove":       "delete",
+    "removing":     "delete",
+    "del":          "delete",
+    "erase":        "delete",
+    "compressing":  "compress",
+    "zipping":      "zip",
+    "unzipping":    "unzip",
+    "unpack":       "unzip",
+    "extracting":   "extract",
+    "downloading":  "download",
+    "installing":   "install",
+    "checking":     "check",
+    "running":      "run",
+    "space":        "storage",
+    "disk":         "storage",
+    "memory":       "ram",
+    "wifi":         "internet",
+    "network":      "internet",
+    "connection":   "internet",
+}
+
+FILLER_NOUNS = {
+    "file", "folder", "directory", "dir", "package", "pkg",
+    "repo", "repository", "url", "link", "script", "archive",
+    "process", "program", "text", "command",
 }
 
 # ---------------------------------------------------------------------------
@@ -63,45 +111,79 @@ def load_patterns(force_reload: bool = False) -> list[dict]:
 def extract_keywords(user_input: str) -> list[str]:
     """
     Extract meaningful keywords from user input.
-    Lowercases, strips punctuation, removes stop words.
-    Returns list of tokens.
+    Lowercases, strips punctuation while preserving dotted filenames & hyphenated names,
+    and removes stop words. Returns list of tokens.
     """
     text   = user_input.lower().strip()
-    text   = re.sub(r"[^\w\s]", " ", text)
-    tokens = text.split()
+    tokens = re.findall(r"[a-z0-9_]+(?:[.\-][a-z0-9_]+)*", text)
     return [t for t in tokens if t not in STOP_WORDS and len(t) > 1]
+
+
+def _normalize_tokens(tokens: list[str]) -> list[str]:
+    """Map inflections and common Termux synonyms to canonical tokens."""
+    return [SYNONYMS.get(t, t) for t in tokens]
 
 
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
 
-def _token_overlap_score(keywords: list[str], trigger: str) -> float:
-    """
-    Score how well user keywords match a trigger phrase.
-    Uses exact overlap + fuzzy matching for partial hits.
-    """
-    trigger_tokens = [t for t in trigger.lower().split() if t not in STOP_WORDS]
+def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: int = 0) -> float:
+    """Compute token overlap + fuzzy similarity with optional {placeholder} slot credit."""
     if not trigger_tokens or not keywords:
         return 0.0
 
     matched = 0.0
+    unmatched_kw = 0
     for kw in keywords:
-        # Exact match in trigger tokens
         if kw in trigger_tokens:
             matched += 1.0
             continue
-        # Fuzzy: does any trigger token closely resemble this keyword?
         best_fuzzy = max(
             (SequenceMatcher(None, kw, tt).ratio() for tt in trigger_tokens),
             default=0.0
         )
         if best_fuzzy >= 0.8:
-            matched += best_fuzzy * 0.8   # Partial credit for fuzzy hit
+            matched += best_fuzzy * 0.8
+        else:
+            unmatched_kw += 1
 
-    # Normalize against the longer of the two token sets
-    denominator = max(len(trigger_tokens), len(keywords))
+    # Credit wildcard {placeholder} slots when extra argument tokens are supplied
+    if slot_count > 0 and unmatched_kw > 0:
+        matched += min(slot_count, unmatched_kw) * 0.65
+
+    denominator = max(len(trigger_tokens) + slot_count, len(keywords))
     return matched / denominator
+
+
+def _token_overlap_score(keywords: list[str], trigger: str) -> float:
+    """
+    Score how well user keywords match a trigger phrase.
+    Combines literal token overlap, {placeholder} slot awareness, fuzzy typos,
+    and deterministic synonym normalization.
+    """
+    if not keywords or not trigger:
+        return 0.0
+
+    raw_parts = trigger.lower().split()
+    slots = sum(1 for t in raw_parts if t.startswith("{") and t.endswith("}"))
+    literal_tokens = [
+        t for t in raw_parts
+        if not (t.startswith("{") and t.endswith("}")) and t not in STOP_WORDS
+    ]
+    if not literal_tokens:
+        return 0.0
+
+    # Exact keyword-sequence match beats partial/synonym overlaps cleanly
+    if keywords == literal_tokens and slots == 0:
+        return 1.0
+
+    raw_score = _score_tokens(keywords, literal_tokens, slots)
+    norm_kw = _normalize_tokens(keywords)
+    norm_trig = _normalize_tokens(literal_tokens)
+    norm_score = _score_tokens(norm_kw, norm_trig, slots) * 0.95
+
+    return max(raw_score, norm_score)
 
 
 def score_pattern(keywords: list[str], pattern: dict) -> float:
@@ -131,54 +213,76 @@ def score_pattern(keywords: list[str], pattern: dict) -> float:
 # Parameter extraction
 # ---------------------------------------------------------------------------
 
+def _extract_raw_tokens(user_input: str) -> list[str]:
+    """Tokenize user input while preserving quotes, URLs, paths, filenames, and hyphenated names."""
+    token_re = re.compile(
+        r'"([^"]+)"|\'([^\']+)\'|'
+        r'(https?://\S+|git@\S+|'
+        r'(?:~/|/|\.\.?/)\S+|'
+        r'\S+\.[a-zA-Z0-9]{1,8}|'
+        r'[a-zA-Z0-9_]+(?:-[a-zA-Z0-9_]+)+|'
+        r'[a-zA-Z0-9_]+)'
+    )
+    tokens = []
+    for m in token_re.finditer(user_input.strip()):
+        tok = m.group(1) or m.group(2) or m.group(3)
+        if tok:
+            tokens.append(tok.rstrip(".,;:!?"))
+    return tokens
+
+
 def extract_params(user_input: str, pattern: dict) -> dict:
     """
-    Try to extract {placeholder} values from the user's input.
-    Simple heuristic: last meaningful token fills the first placeholder.
-    Extended in Phase 2 with smarter NER.
+    Extract {placeholder} values from the user's input.
+    Preserves URLs, paths, filenames with extensions, and hyphenated package names.
     """
-    command  = pattern.get("command", "")
-    params   = {}
+    command      = pattern.get("command", "")
+    params       = {}
     placeholders = re.findall(r"\{(\w+)\}", command)
 
     if not placeholders:
         return params
 
-    # Connector words that appear between verb and argument — never the argument itself
     CONNECTOR_WORDS = {
         "called", "named", "name", "for", "of", "about", "at", "as",
         "into", "inside", "under", "using", "via", "out", "all", "new",
+        "to", "from", "with", "in", "on", "my", "the", "a", "an",
+        "please", "want", "need", "get", "make", "create", "delete",
+        "remove", "compress", "zip", "unzip", "extract", "install",
+        "run", "open", "read", "show", "display", "copy", "save",
+        "download", "clone", "search", "kill", "stop", "chmod",
     }
 
-    # Preserve filenames with extensions before lowercasing/splitting
-    # e.g. "delete file test.txt" → keep "test.txt" as one token
-    preserved = re.findall(r'\S+\.\w+', user_input)
-
-    keywords = extract_keywords(user_input)
-
-    # Remove trigger words from keywords to isolate the "argument"
     trigger_words = set()
     for t in pattern.get("triggers", []):
-        trigger_words.update(t.lower().split())
+        for w in t.lower().split():
+            if not (w.startswith("{") and w.endswith("}")):
+                trigger_words.add(w)
+                trigger_words.add(SYNONYMS.get(w, w))
 
-    args = [k for k in keywords if k not in trigger_words and k not in CONNECTOR_WORDS]
+    raw_tokens = _extract_raw_tokens(user_input)
+    args = []
+    for tok in raw_tokens:
+        low = tok.lower()
+        is_special = ("/" in tok or "." in tok or "-" in tok or ":" in tok)
+        if not is_special and (low in STOP_WORDS or low in CONNECTOR_WORDS or low in trigger_words):
+            continue
+        args.append(tok)
 
-    # Re-inject preserved filenames at their correct position
-    # Replace split fragments (e.g. ["test", "txt"]) with the full token
-    for fname in preserved:
-        base, ext = fname.rsplit(".", 1)
-        if base in args and ext in args:
-            idx = args.index(base)
-            args[idx] = fname
-            if ext in args:
-                args.remove(ext)
+    # Drop generic filler nouns ('file', 'folder', etc.) when a concrete value exists
+    non_filler = [a for a in args if a.lower() not in FILLER_NOUNS]
+    if non_filler:
+        args = non_filler
 
     for i, placeholder in enumerate(placeholders):
-        if i < len(args):
-            params[placeholder] = args[i]
-        else:
-            # For multi-placeholder commands, use last arg for remaining slots
-            params[placeholder] = args[-1] if args else f"<{placeholder}>"
+        val = args[i] if i < len(args) else (args[-1] if args else f"<{placeholder}>")
+        # Avoid double extensions when command already appends .zip / .py (e.g. unzip {file}.zip)
+        suffix_m = re.search(rf"\{{{placeholder}\}}(\.[a-zA-Z0-9]+)", command)
+        if suffix_m:
+            ext = suffix_m.group(1)
+            if val.lower().endswith(ext.lower()):
+                val = val[:-len(ext)]
+        params[placeholder] = val
 
     return params
 

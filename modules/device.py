@@ -211,7 +211,7 @@ def check_task_compat(task_id: str, profile: dict = None) -> dict:
     Pre-task compatibility check.
     Returns: {ok: bool, warnings: [str]}
 
-    Currently covers: heavy_install, llm_run, large_download
+    Currently covers: heavy_install, large_download
     """
     if profile is None:
         profile = load_profile()
@@ -226,15 +226,10 @@ def check_task_compat(task_id: str, profile: dict = None) -> dict:
             "min_storage_gb": 0.5,
             "warn_tiers":     ["micro"],
         },
-        "llm_run": {
-            "min_ram_gb":  1.0,
-            "warn_tiers":  ["micro", "low"],
-            "min_storage_gb": 1.0,
-        },
         "large_download": {
             "min_storage_gb": 1.0,
             "warn_tiers":     [],
-        }
+        },
     }
 
     task = HEAVY_TASKS.get(task_id)

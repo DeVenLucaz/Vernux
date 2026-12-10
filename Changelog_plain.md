@@ -4,6 +4,24 @@ This file explains every update in simple language, no coding knowledge needed.
 
 ---
 
+## v0.9.0 — Pure Data, Zero AI — 10 December 2026
+
+### What changed
+- **Removed AI completely from VERNUX.** No more 1–3GB AI model downloads, no `ai-setup`, no API keys, and no waiting on slow phone inference. VERNUX now runs purely on its fast, curated, 100% offline data engine — patterns, multi-step recipes, command dictionary, offline library, package name intelligence, and Android gotcha guides.
+
+### What's better now
+- **Instant startup and predictable answers.** Every command suggestion comes from real, verified Termux data instead of guessed LLM outputs.
+- **Smarter plain-English matching.** Saying things like `"create new directory myapp"`, `"how much disk space left"`, `"install yt-dlp"`, or `"unzip archive.zip"` now works cleanly without getting confused by extra words or double `.zip.zip` extensions.
+- **Automatic Termux package fixes actually run.** Typing `install gcc` now actually installs `clang`, and typing an unavailable package like `code` stops with a helpful explanation instead of failing in `apt`.
+- **Natural questions work offline.** Questions like `"how to use grep"` now look up VERNUX's built-in command cards directly.
+
+### What was fixed
+- **Installer no longer overwrites the pattern database.** Previously, running `build_db.py` during install trimmed 151 built-in patterns down to 31 seeds; now it preserves all curated patterns and packages.
+- **Noob mode confirmation restored.** Fixed a bug where confirmation settings checked mode and safety level in reverse order.
+- **Clean doctor & updater.** Updated `vernux doctor` to 20 offline checks and hardened `vernux update` with safer downloads and atomic saves.
+
+---
+
 ## v0.8.0 — Use Any AI — 30 May 2026
 
 ### What's new

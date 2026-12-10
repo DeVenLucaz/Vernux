@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # install.sh — VERNUX Installer
-# Version: 0.5.0 | Phase 4 — Local AI
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 # Usage: bash install.sh
 # One-line: curl -fsSL https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh | bash
@@ -11,7 +11,6 @@ set -e
 
 VERNUX_DIR="$HOME/.vernux"
 VERNUX_REPO="https://github.com/DeVenLucaz/Vernux"
-MODELS_DIR="$VERNUX_DIR/models"
 MIN_PYTHON_MAJOR=3
 MIN_PYTHON_MINOR=8
 
@@ -31,7 +30,7 @@ die()     { error "$1"; exit 1; }
 echo ""
 echo -e "${CYAN}${BOLD}╔════════════════════════════════════════╗${RESET}"
 echo -e "${CYAN}${BOLD}║         VERNUX Installer               ║${RESET}"
-echo -e "${CYAN}${BOLD}║  Natural Language for Termux — v0.8.0  ║${RESET}"
+echo -e "${CYAN}${BOLD}║  Natural Language for Termux — v0.9.0  ║${RESET}"
 echo -e "${CYAN}${BOLD}╚════════════════════════════════════════╝${RESET}"
 echo ""
 
@@ -76,10 +75,10 @@ success "git $(git --version | awk '{print $3}')"
 # Step 4: Check storage space
 # ---------------------------------------------------------------------------
 FREE_MB=$(df "$HOME" | tail -1 | awk '{print int($4/1024)}')
-if [ "$FREE_MB" -lt 50 ]; then
-    die "Less than 50MB free storage. Free up space and try again."
-elif [ "$FREE_MB" -lt 200 ]; then
-    warn "Low storage (${FREE_MB}MB free). Installation will proceed but model download may fail."
+if [ "$FREE_MB" -lt 30 ]; then
+    die "Less than 30MB free storage. Free up space and try again."
+elif [ "$FREE_MB" -lt 80 ]; then
+    warn "Low storage (${FREE_MB}MB free). Continuing anyway."
 else
     success "Storage: ${FREE_MB}MB free"
 fi
@@ -87,7 +86,7 @@ fi
 # ---------------------------------------------------------------------------
 # Step 5: Create VERNUX directories
 # ---------------------------------------------------------------------------
-mkdir -p "$VERNUX_DIR" "$MODELS_DIR"
+mkdir -p "$VERNUX_DIR"
 success "Created $VERNUX_DIR"
 
 # ---------------------------------------------------------------------------
@@ -170,77 +169,6 @@ if ! grep -q "alias vernux=" "$HOME/.bashrc" 2>/dev/null; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 10: Optional — AI model download
-# ---------------------------------------------------------------------------
-echo ""
-echo -e "${YELLOW}${BOLD}  Optional: Local AI Model${RESET}"
-echo -e "${YELLOW}  VERNUX works without a model (151 patterns cover most tasks).${RESET}"
-echo -e "${YELLOW}  A model lets VERNUX handle anything you can throw at it.${RESET}"
-echo ""
-
-# Select appropriate model based on RAM
-if python3 -c "import sys; sys.exit(0 if float('$RAM_GB') >= 2.5 else 1)" 2>/dev/null; then
-    MODEL_NAME="Qwen2.5-Coder 1.5B Q4"
-    MODEL_SIZE="~1GB"
-    MODEL_FILE="qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
-    MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
-else
-    MODEL_NAME="Qwen2.5-Coder 1.5B Q4 (micro)"
-    MODEL_SIZE="~1GB"
-    MODEL_FILE="qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
-    MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"
-    warn "Low RAM device (${RAM_GB}GB). AI responses will be slow (10-60s per query)."
-fi
-
-echo -e "  Recommended: ${CYAN}${MODEL_NAME}${RESET} (${MODEL_SIZE})"
-echo ""
-read -p "  Download AI model? [y/N] " DOWNLOAD_MODEL
-
-if echo "$DOWNLOAD_MODEL" | grep -qiE "^y(es)?$"; then
-    # Check llama.cpp
-    if ! command -v llama-cli &>/dev/null && ! command -v llama.cpp &>/dev/null; then
-        info "llama.cpp not found. Installing from Termux packages..."
-        pkg install llama-cpp -y 2>/dev/null || {
-            warn "llama.cpp not available in pkg. Trying to build from source..."
-            warn "This requires clang and make. Run: pkg install clang make"
-            warn "Then: pkg install llama-cpp"
-            warn "Skipping model download for now."
-            DOWNLOAD_MODEL="n"
-        }
-    fi
-
-    if echo "$DOWNLOAD_MODEL" | grep -qiE "^y(es)?$"; then
-        MODEL_PATH="$MODELS_DIR/$MODEL_FILE"
-        if [ -f "$MODEL_PATH" ]; then
-            success "Model already downloaded: $MODEL_FILE"
-        else
-            info "Downloading $MODEL_NAME ($MODEL_SIZE)..."
-            warn "Keep Termux open during download. Use tmux for safety."
-            wget --show-progress -O "$MODEL_PATH" "$MODEL_URL" && {
-                success "Model downloaded: $MODEL_FILE"
-                # Enable LLM in config
-                python3 -c "
-import json, os
-cfg_file = os.path.expanduser('~/.vernux/config.json')
-cfg = {}
-if os.path.exists(cfg_file):
-    with open(cfg_file) as f: cfg = json.load(f)
-cfg['llm_enabled'] = True
-cfg['llm_model']   = '$MODEL_FILE'
-with open(cfg_file, 'w') as f: json.dump(cfg, f, indent=2)
-print('LLM enabled in config')
-"
-            } || {
-                error "Download failed. Try again later with: vernux install-model"
-                rm -f "$MODEL_PATH"
-            }
-        fi
-    fi
-else
-    info "Skipping model download. You can add it later with: vernux install-model"
-fi
-
-# ---------------------------------------------------------------------------
 # Done
 # ---------------------------------------------------------------------------
 echo ""
@@ -248,8 +176,10 @@ echo -e "${GREEN}${BOLD}╔═════════════════�
 echo -e "${GREEN}${BOLD}║       VERNUX installed!                ║${RESET}"
 echo -e "${GREEN}${BOLD}╚════════════════════════════════════════╝${RESET}"
 echo ""
+echo -e "  100% offline data engine — no models, no API keys, instant startup."
+echo ""
 echo -e "  Start VERNUX: ${CYAN}vernux${RESET}"
 echo -e "  Or:           ${CYAN}cd $INSTALL_DIR && python3 vernux.py${RESET}"
 echo ""
-echo -e "  Run ${CYAN}vernux doctor${RESET} to check everything is set up correctly."
+echo -e "  Run ${CYAN}vernux doctor${RESET} to verify your setup."
 echo ""

@@ -22,8 +22,47 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
 | Phase 2 | v0.3.x | Knowledge Base |
 | Phase 3 | v0.4.x | Recipes |
 | Phase 4 | v0.5.x | Local AI |
-| Phase 5 | v0.6.x → v1.0.0 | Polish & Release |
-| Phase 6+ | v1.1.x, v1.2.x... | Community |
+| Phase 5 | v0.6.x | Polish & Release |
+| Phase 6 | v0.7.x | Library Enrichment |
+| Phase 7 | v0.8.x | Unified AI Backend (retired in v0.9.0) |
+| Phase 8 | v0.9.x | Pure Data Engine |
+| Phase 9+ | v1.0.x | Community & Public Release |
+
+---
+
+## [v0.9.0] — Phase 8 — Pure Data Engine — 2026-12-10
+
+### Removed (Full AI Removal)
+
+- **Deleted `modules/interpreter.py` and `models.json`.** VERNUX no longer downloads multi-GB GGUF models, invokes `llama-cli`/`llamdrop`, stores API keys in `api_keys.json`, or routes commands through LLMs. Local AI on Termux is cleanly handled by standalone tools, while VERNUX focuses 100% on fast, deterministic, offline command intelligence.
+- **Removed AI commands, prompts, and config keys:**
+  - Dropped `ai-setup`, `install-model`, `setup-ai`, and `ai status` from CLI & REPL routing in `vernux.py`.
+  - Removed `"llm_enabled"` and `"llm_model"` from `modules/config.py` (`load_config()` automatically strips legacy keys from existing user configs).
+  - Removed `check_models_json`, `check_llama_cpp`, `check_llm_models` from `modules/doctor.py` (restoring the clean 20-check report).
+  - Removed `"llm_run"` from `modules/device.py` compatibility checks.
+  - Removed Step 10 (`llama-cpp` / GGUF model download prompt) from `install.sh`.
+
+### Added & Improved (Pure Data Engine)
+
+- **Smarter deterministic pattern matcher (`modules/matcher.py`):**
+  - Added canonical morphological/synonym normalization (`SYNONYMS`), `{placeholder}` slot scoring so generic patterns like `install {package}` reliably catch new tools without beating specialized patterns (`install python`), and exact-sequence boosts.
+  - Reworked `extract_params()` to preserve URLs, POSIX paths (`~/`, `/`, `./`), filenames with extensions (`.tar.gz`, `.txt`), and hyphenated package names (`yt-dlp`), while deduplicating redundant template suffixes (`unzip archive.zip` → `archive`).
+- **Fuzzy recipe matching & hints (`modules/recipes.py`):**
+  - Upgraded `match_recipe()` to combine exact trigger matching with token-overlap scoring, and added `suggest_recipes()` for near-miss recommendations.
+- **First-class offline question & knowledge fallback (`vernux.py`):**
+  - Wired `try_question_lookup()` and fixed `library_auto_suggest()` to search built-in `COMMAND_DICT` even when `data/library.json` hasn't been fetched yet.
+  - Wired `packages.py` name remapping and unavailability blocking into `process_match()` (`_apply_package_intelligence()`), so e.g. `install gcc` executes `pkg install clang -y`.
+- **Tests & CI:**
+  - Added stdlib `unittest` suite in `tests/test_vernux.py` covering datasets, matcher, recipes, safety, package resolution, doctor checks, updater, and CLI flows.
+  - Added `.github/workflows/ci.yml` with explicit least-privilege `permissions: contents: read`.
+
+### Fixed
+
+- **`vernux.py` confirmation polarity bug:** Fixed swapped `requires_confirmation(mode, level)` call to `requires_confirmation(level, mode)` matching `modules/safety.py` — `noob` mode now reliably confirms green commands again.
+- **`tools/build_db.py` dataset clobbering during install:** `main()` now merges seed entries into existing `data/patterns.json` (151 entries) and `data/pkg_cache.json` (62 entries) instead of overwriting them with the 31-pattern/35-package seed subset unless `--reset-seeds` is passed.
+- **Reality Bridge double messaging:** When Reality Bridge already answered a query cleanly in `process_match()`, VERNUX no longer appends `"I don't know how to do that yet."`.
+- **Stats version readout:** `handle_stats()` now prints `VERSION` (`v0.9.0`) directly instead of stale `config.json` version values.
+- **Hardened updater & doctor (`modules/updater.py`, `modules/doctor.py`, `.gitignore`):** Removed `shell=True` subprocess/curl string formatting, switched network fetches to stdlib `urllib.request`, added atomic JSON writes, pinned raw data refreshes to published release tags when available, made `tools/build_library_tldr.py --quiet` actually quiet, and added generated artifacts (`data/library.json`, `data/patterns_generated.json`) to `.gitignore`.
 
 ---
 

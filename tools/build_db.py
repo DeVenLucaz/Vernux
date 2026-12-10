@@ -637,21 +637,57 @@ def build_seed_pkg_cache() -> list:
 # Main orchestrator
 # ---------------------------------------------------------------------------
 
+def _merge_by_key(existing: list[dict], seeds: list[dict], key: str) -> list[dict]:
+    """Preserve existing entries and append any missing seed entries."""
+    seen = {item.get(key) for item in existing if item.get(key)}
+    merged = list(existing)
+    for seed in seeds:
+        k = seed.get(key)
+        if k and k not in seen:
+            merged.append(seed)
+            seen.add(k)
+    return merged
+
+
 def main():
-    print("\n🔧 VERNUX Data Build Pipeline — v0.1.0")
+    reset_seeds = "--reset-seeds" in sys.argv
+    print("\n🔧 VERNUX Data Build Pipeline — v0.9.0")
     print("=" * 50)
 
     stats = {"processed": 0, "skipped": 0, "errors": 0}
 
-    # --- Seed patterns (hand-curated Phase 0 set) ---
-    print("\n📋 Building patterns.json...")
-    patterns = build_seed_patterns()
+    # --- Patterns (preserve existing rich patterns unless --reset-seeds) ---
+    print("\n📋 Checking/building patterns.json...")
+    patterns_path = DATA_DIR / "patterns.json"
+    seed_patterns = build_seed_patterns()
+    if patterns_path.exists() and not reset_seeds:
+        try:
+            existing_patterns = json.loads(patterns_path.read_text()).get("patterns", [])
+        except Exception:
+            existing_patterns = []
+        patterns = _merge_by_key(existing_patterns, seed_patterns, "id")
+    else:
+        patterns = seed_patterns
+    for p in patterns:
+        ok, errs = validate_entry(p)
+        if not ok:
+            stats["errors"] += 1
+            print(f"  ⚠  Invalid pattern {p.get('id', '?')}: {errs}")
     write_patterns(patterns)
     stats["processed"] += len(patterns)
 
-    # --- Seed package cache ---
-    print("\n📦 Building pkg_cache.json...")
-    packages = build_seed_pkg_cache()
+    # --- Package cache (preserve existing packages unless --reset-seeds) ---
+    print("\n📦 Checking/building pkg_cache.json...")
+    pkg_path = DATA_DIR / "pkg_cache.json"
+    seed_pkgs = build_seed_pkg_cache()
+    if pkg_path.exists() and not reset_seeds:
+        try:
+            existing_pkgs = json.loads(pkg_path.read_text()).get("packages", [])
+        except Exception:
+            existing_pkgs = []
+        packages = _merge_by_key(existing_pkgs, seed_pkgs, "name")
+    else:
+        packages = seed_pkgs
     write_pkg_cache(packages)
     stats["processed"] += len(packages)
 

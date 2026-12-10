@@ -1,13 +1,14 @@
 # =============================================================================
 # modules/doctor.py — Full Health Checker
-# Version: 0.6.0 | Phase 5 — Polish & Release
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 
-import os
-import sys
-import subprocess
 import json
+import os
+import re
 import shutil
+import subprocess
+import sys
 
 CONFIG_DIR   = os.path.expanduser("~/.vernux")
 INSTALL_DIR  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -16,9 +17,10 @@ DATA_DIR     = os.path.join(INSTALL_DIR, "data")
 AGGRESSIVE_BRANDS = {"xiaomi", "redmi", "oppo", "realme", "vivo", "iqoo"}
 
 
-def _run(cmd: str) -> tuple[str, int]:
+def _run(argv: list[str]) -> tuple[str, int]:
+    """Run a command without shell interpolation."""
     try:
-        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=6)
+        r = subprocess.run(argv, shell=False, capture_output=True, text=True, timeout=6)
         return r.stdout.strip(), r.returncode
     except Exception:
         return "", 1
@@ -127,15 +129,12 @@ def check_ram() -> dict:
 # ── Network ───────────────────────────────────────────────────────────────────
 
 def check_internet() -> dict:
-    out, code = _run("ping -c 1 -W 3 8.8.8.8 2>/dev/null")
+    out, code = _run(["ping", "-c", "1", "-W", "3", "8.8.8.8"])
     if code == 0:
-        # Parse RTT
-        m = __import__("re").search(r"time=([\d.]+)", out)
+        m = re.search(r"time=([\d.]+)", out)
         rtt = f" ({m.group(1)}ms)" if m else ""
         return _chk("Internet", "ok", f"Connected{rtt}")
-    # Try curl as fallback
-    _, code2 = _run("curl -s --max-time 5 https://8.8.8.8 2>/dev/null || true")
-    _, code3 = _run("curl -s --max-time 5 https://github.com 2>/dev/null || true")
+    _, code3 = _run(["curl", "-s", "--max-time", "5", "https://github.com"])
     if code3 == 0:
         return _chk("Internet", "ok", "Connected (GitHub reachable)")
     return _chk("Internet", "warn", "No response — check WiFi or mobile data")
@@ -145,21 +144,18 @@ def check_internet() -> dict:
 
 def check_package(pkg: str, display: str = None) -> dict:
     name = display or pkg
-    out, code = _run(f"command -v {pkg}")
-    if code == 0 and out:
-        version_out, _ = _run(f"{pkg} --version 2>/dev/null | head -1")
-        ver = version_out.split("\n")[0][:40] if version_out else "installed"
+    if shutil.which(pkg):
+        version_out, _ = _run([pkg, "--version"])
+        ver = version_out.splitlines()[0][:40] if version_out else "installed"
         return _chk(name, "ok", ver)
-    # dpkg fallback
-    out2, code2 = _run(f"dpkg -l {pkg} 2>/dev/null | grep '^ii' | head -1")
-    if code2 == 0 and out2:
+    out2, code2 = _run(["dpkg", "-l", pkg])
+    if code2 == 0 and any(line.startswith("ii") for line in out2.splitlines()):
         return _chk(name, "ok", "installed")
     return _chk(name, "warn", "Not installed", f"pkg install {pkg}")
 
 
 def check_termux_api() -> dict:
-    out, code = _run("command -v termux-battery-status")
-    if code == 0:
+    if shutil.which("termux-battery-status"):
         return _chk("termux-api", "ok", "Installed")
     return _chk("termux-api", "warn", "Not installed",
                 "pkg install termux-api  (+ install Termux:API app from F-Droid)")
@@ -168,9 +164,9 @@ def check_termux_api() -> dict:
 # ── Git config ────────────────────────────────────────────────────────────────
 
 def check_git_config() -> dict:
-    name,  _ = _run("git config --global user.name")
-    email, _ = _run("git config --global user.email")
-    branch, _ = _run("git config --global init.defaultBranch")
+    name,  _ = _run(["git", "config", "--global", "user.name"])
+    email, _ = _run(["git", "config", "--global", "user.email"])
+    branch, _ = _run(["git", "config", "--global", "init.defaultBranch"])
     missing = []
     if not name:  missing.append("user.name")
     if not email: missing.append("user.email")
@@ -209,22 +205,18 @@ def check_vernux_data() -> dict:
 
     if issues:
         return _chk("VERNUX data files", "fail",
-                    "; ".join(issues), "Run: python tools/build_db.py")
-    return _chk("VERNUX data files", "ok", "patterns + packages + recipes OK")
+                    "; ".join(issues), "Run: python3 tools/build_db.py")
 
-
-def check_models_json() -> dict:
-    path = os.path.join(INSTALL_DIR, "models.json")
-    if not os.path.exists(path):
-        return _chk("models.json", "warn", "Not found",
-                    "Re-download from GitHub")
-    try:
-        with open(path) as f:
-            d = json.load(f)
-        count = len(d.get("models", []))
-        return _chk("models.json", "ok", f"{count} model definitions")
-    except Exception:
-        return _chk("models.json", "warn", "Corrupted")
+    lib_path = os.path.join(DATA_DIR, "library.json")
+    lib_note = "library not built (optional — run vernux update)"
+    if os.path.exists(lib_path):
+        try:
+            with open(lib_path) as f:
+                lib_count = len(json.load(f).get("commands", {}))
+            lib_note = f"library: {lib_count} cmds"
+        except Exception:
+            lib_note = "library corrupted"
+    return _chk("VERNUX data files", "ok", f"patterns + packages + recipes + {lib_note}")
 
 
 def check_device_profile() -> dict:
@@ -251,48 +243,18 @@ def check_vernux_config() -> dict:
     try:
         with open(path) as f:
             d = json.load(f)
-        mode    = d.get("mode", "noob")
-        llm_en  = d.get("llm_enabled", False)
-        return _chk("VERNUX config", "ok",
-                    f"mode={mode}, llm_enabled={llm_en}")
+        mode = d.get("mode", "noob")
+        lang = d.get("lang", "en")
+        return _chk("VERNUX config", "ok", f"mode={mode}, lang={lang}")
     except Exception:
         return _chk("VERNUX config", "warn", "Corrupted",
                     f"Delete {path} and run vernux to recreate")
 
 
-# ── LLM / AI ──────────────────────────────────────────────────────────────────
-
-def check_llama_cpp() -> dict:
-    for binary in ["llama-cli", "llama.cpp"]:
-        out, code = _run(f"command -v {binary}")
-        if code == 0 and out:
-            ver_out, _ = _run(f"{binary} --version 2>&1 | head -1")
-            return _chk("llama.cpp", "ok",
-                        f"{binary} — {ver_out[:50] if ver_out else 'available'}")
-    return _chk("llama.cpp", "warn", "Not installed (optional)",
-                "pkg install llama-cpp  (or type 'install-model' in VERNUX)")
-
-
-def check_llm_models() -> dict:
-    models_dir = os.path.join(CONFIG_DIR, "models")
-    if not os.path.exists(models_dir):
-        return _chk("Local AI model", "warn", "No models directory — not installed yet",
-                    "Type 'install-model' inside VERNUX")
-    gguf_files = [f for f in os.listdir(models_dir) if f.endswith(".gguf")]
-    if not gguf_files:
-        return _chk("Local AI model", "warn", "No models downloaded (optional)",
-                    "Type 'install-model' inside VERNUX")
-    sizes = []
-    for f in gguf_files:
-        size_mb = os.path.getsize(os.path.join(models_dir, f)) // (1024*1024)
-        sizes.append(f"{f[:35]} ({size_mb}MB)")
-    return _chk("Local AI model", "ok", "; ".join(sizes[:2]))
-
-
 # ── Android / Brand quirks ────────────────────────────────────────────────────
 
 def check_brand_quirks() -> dict:
-    brand_out, _ = _run("getprop ro.product.brand 2>/dev/null")
+    brand_out, _ = _run(["getprop", "ro.product.brand"])
     brand = brand_out.lower().strip()
     if not brand or brand == "unknown":
         return _chk("Brand quirks", "ok", "Brand not detected or no known issues")
@@ -313,8 +275,7 @@ def check_brand_quirks() -> dict:
 
 def check_battery_optimization() -> dict:
     """Heuristic: check if termux-wake-lock works (needs termux-api)."""
-    out, code = _run("command -v termux-battery-status")
-    if code != 0:
+    if not shutil.which("termux-battery-status"):
         return _chk("Wake lock available", "warn",
                     "termux-api not installed — can't check",
                     "pkg install termux-api")
@@ -325,14 +286,15 @@ def check_battery_optimization() -> dict:
 # ── Git repo health ───────────────────────────────────────────────────────────
 
 def check_git_repo() -> dict:
-    out, code = _run(f"git -C '{INSTALL_DIR}' status --short 2>/dev/null | head -5")
+    out, code = _run(["git", "-C", INSTALL_DIR, "status", "--short"])
     if code != 0:
         return _chk("VERNUX git repo", "warn",
                     "Not a git repo (can't auto-update)",
                     "Re-install with install.sh for auto-updates")
-    branch_out, _ = _run(f"git -C '{INSTALL_DIR}' branch --show-current 2>/dev/null")
+    branch_out, _ = _run(["git", "-C", INSTALL_DIR, "branch", "--show-current"])
     branch = branch_out.strip() or "main"
-    return _chk("VERNUX git repo", "ok", f"Clean, branch: {branch}")
+    state = "Clean" if not out else f"{len(out.splitlines())} local change(s)"
+    return _chk("VERNUX git repo", "ok", f"{state}, branch: {branch}")
 
 
 # ── VERNUX version ────────────────────────────────────────────────────────────
@@ -371,13 +333,9 @@ def run_all_checks() -> list[dict]:
         check_termux_api(),
         # VERNUX data
         check_vernux_data(),
-        check_models_json(),
         check_device_profile(),
         check_vernux_config(),
         check_git_repo(),
-        # AI
-        check_llama_cpp(),
-        check_llm_models(),
         # Android
         check_brand_quirks(),
         check_battery_optimization(),
@@ -393,5 +351,4 @@ def run_quick_checks() -> list[dict]:
         check_ram(),
         check_vernux_data(),
         check_vernux_config(),
-        check_llm_models(),
     ]

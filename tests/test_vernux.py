@@ -1,0 +1,305 @@
+"""
+VERNUX Automated Test Suite (stdlib unittest — zero external dependencies).
+Run: python3 -m unittest discover -s tests -v
+"""
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import vernux
+from modules import PHASE, PHASE_NAME, VERSION, VERSION_INFO
+from modules import config, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, updater
+from tools import build_db
+
+
+class PureDataBaselineTests(unittest.TestCase):
+    """Ensure AI removal is complete and core metadata/data integrity holds."""
+
+    def test_no_ai_files_or_runtime_references(self):
+        self.assertFalse((ROOT / "modules" / "interpreter.py").exists())
+        self.assertFalse((ROOT / "models.json").exists())
+        self.assertEqual(VERSION, "0.9.0")
+        self.assertEqual(VERSION_INFO, (0, 9, 0))
+        self.assertEqual(PHASE, 8)
+        self.assertEqual(PHASE_NAME, "PURE DATA ENGINE")
+
+        runtime_files = [ROOT / "vernux.py", ROOT / "install.sh"] + list((ROOT / "modules").glob("*.py"))
+        forbidden = ("modules.interpreter", "models.json", "ai-setup", "install-model", "llama-cli")
+        for fpath in runtime_files:
+            content = fpath.read_text(encoding="utf-8")
+            for needle in forbidden:
+                self.assertNotIn(needle, content, f"Unexpected AI reference {needle!r} in {fpath}")
+
+    def test_data_files_valid_and_populated(self):
+        patterns = matcher.load_patterns(force_reload=True)
+        self.assertGreaterEqual(len(patterns), 150)
+        seen_ids = set()
+        for entry in patterns:
+            ok, errs = build_db.validate_entry(entry)
+            self.assertTrue(ok, f"Invalid pattern {entry.get('id')}: {errs}")
+            pid = entry["id"]
+            self.assertNotIn(pid, seen_ids, f"Duplicate pattern id: {pid}")
+            seen_ids.add(pid)
+
+        loaded_recipes = recipes.load_recipes(force_reload=True)
+        self.assertGreaterEqual(len(loaded_recipes), 10)
+        for rec in loaded_recipes:
+            self.assertTrue(rec.get("id"))
+            self.assertTrue(rec.get("triggers"))
+            self.assertTrue(rec.get("steps"))
+
+        pkg_data = json.loads((ROOT / "data" / "pkg_cache.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(pkg_data.get("packages", [])), 50)
+
+        rb_files = list((ROOT / "data" / "universal" / "reality_bridge").glob("*.json"))
+        self.assertGreaterEqual(len(rb_files), 3)
+        for rbf in rb_files:
+            parsed = json.loads(rbf.read_text(encoding="utf-8"))
+            self.assertIsInstance(parsed, dict)
+            self.assertGreater(len(parsed), 0)
+
+    def test_config_strips_deprecated_ai_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg_path.write_text(json.dumps({
+                "mode": "learner",
+                "first_run": False,
+                "llm_enabled": True,
+                "llm_model": "old.gguf",
+            }))
+            with mock.patch.object(config, "CONFIG_DIR", tmp), \
+                 mock.patch.object(config, "CONFIG_FILE", str(cfg_path)):
+                loaded = config.load_config()
+            self.assertEqual(loaded["mode"], "learner")
+            self.assertNotIn("llm_enabled", loaded)
+            self.assertNotIn("llm_model", loaded)
+            self.assertNotIn("llm_enabled", config.DEFAULTS)
+
+
+class MatcherAndParamsTests(unittest.TestCase):
+    """Test pure-data pattern matching, synonym normalization, and parameter extraction."""
+
+    def test_exact_and_synonym_pattern_matching(self):
+        cases = [
+            ("install python", "install_python"),
+            ("check storage", "check_storage"),
+            ("how much disk space left", "check_storage"),
+            ("create new directory myapp", "make_folder"),
+            ("delete oldfile.txt", "delete_file"),
+        ]
+        for query, expected_id in cases:
+            res = matcher.match(query)
+            self.assertTrue(res["found"], f"Expected match for {query!r}")
+            self.assertEqual(res["pattern"]["id"], expected_id, f"Unexpected match for {query!r}")
+
+    def test_generic_package_slot_and_hyphen_preservation(self):
+        res = matcher.match("install yt-dlp")
+        self.assertTrue(res["found"])
+        self.assertEqual(res["pattern"]["id"], "install_package")
+        self.assertEqual(res["params"].get("package"), "yt-dlp")
+
+    def test_filename_path_url_and_suffix_dedup(self):
+        make_folder_pat = next(p for p in matcher.load_patterns() if p["id"] == "make_folder")
+        params = matcher.extract_params("create a folder called myproject", make_folder_pat)
+        self.assertEqual(params["folder_name"], "myproject")
+
+        del_pat = next(p for p in matcher.load_patterns() if p["id"] == "delete_file")
+        params2 = matcher.extract_params("delete file notes.txt", del_pat)
+        self.assertEqual(params2["filename"], "notes.txt")
+
+        unzip_pat = next(p for p in matcher.load_patterns() if p["id"] == "unzip_file")
+        params3 = matcher.extract_params("unzip archive.zip", unzip_pat)
+        self.assertEqual(params3["file"], "archive")
+
+        clone_pat = next(p for p in matcher.load_patterns() if p["id"] == "clone_repo")
+        params4 = matcher.extract_params("clone repo https://github.com/DeVenLucaz/Vernux.git", clone_pat)
+        self.assertEqual(params4["url"], "https://github.com/DeVenLucaz/Vernux.git")
+
+    def test_questions_do_not_hijack_execution_patterns(self):
+        res = matcher.match("what does grep do")
+        # Stop-word filtering removes 'what'/'does' so 'grep' alone won't falsely execute a destructive command
+        if res["found"]:
+            self.assertNotEqual(res["pattern"]["safety"], "red")
+
+
+class RecipesSafetyAndKnowledgeTests(unittest.TestCase):
+    """Test recipe matching, safety checks, package resolution, and offline explainers."""
+
+    def test_recipe_exact_and_fuzzy_match(self):
+        rec1 = recipes.match_recipe("push project to github")
+        self.assertIsNotNone(rec1)
+        self.assertEqual(rec1["id"], "push_project_to_github")
+
+        rec2 = recipes.match_recipe("help me backup termux into sdcard")
+        self.assertIsNotNone(rec2)
+        self.assertEqual(rec2["id"], "backup_termux")
+
+        # Token-overlap match when extra words sit between trigger words
+        rec3 = recipes.match_recipe("please backup my termux")
+        self.assertIsNotNone(rec3)
+        self.assertEqual(rec3["id"], "backup_termux")
+
+        # 2/3 overlap ("youtube", "video") resolves directly; partial "youtube music" suggests it
+        self.assertEqual(recipes.match_recipe("youtube video")["id"], "download_youtube_video")
+        hints = recipes.suggest_recipes("youtube music")
+        self.assertTrue(any(r["id"] == "download_youtube_video" for r in hints))
+
+    def test_safety_and_confirmation_matrix(self):
+        self.assertTrue(safety.classify("rm -rf /")["hard_stop"])
+        self.assertTrue(safety.classify(":(){ :|:& };:")["hard_stop"])
+        self.assertEqual(safety.classify("rm -rf /sdcard/Download/foo")["level"], "skull")
+        self.assertEqual(safety.classify("rm -rf ./build")["level"], "yellow")
+        self.assertEqual(safety.classify("ls -la")["level"], "green")
+
+        # Regression check for swapped (mode, level) bug in vernux.py
+        self.assertTrue(safety.requires_confirmation("green", "noob"))
+        self.assertFalse(safety.requires_confirmation("green", "learner"))
+        self.assertTrue(safety.requires_confirmation("yellow", "learner"))
+        self.assertFalse(safety.requires_confirmation("yellow", "pro"))
+        self.assertTrue(safety.requires_confirmation("red", "pro"))
+        self.assertTrue(safety.requires_explicit_yes("skull"))
+
+    def test_package_resolution(self):
+        self.assertEqual(packages.resolve_name("python"), ("python3", True))
+        self.assertEqual(packages.resolve_name("gcc"), ("clang", True))
+        self.assertEqual(packages.resolve_name("youtube-dl"), ("yt-dlp", True))
+        self.assertEqual(packages.resolve_name("code"), (None, False))
+
+    def test_reality_bridge_built_in_and_json(self):
+        scen1 = reality_bridge.match_scenario("permission denied sdcard")
+        self.assertIsNotNone(scen1)
+        self.assertEqual(scen1["category"], "storage")
+
+        scen2 = reality_bridge.match_scenario("git push rejected")
+        self.assertIsNotNone(scen2)
+        self.assertIn("pull", reality_bridge.get_response(scen2, "learner").lower())
+
+    def test_explainer_dict_and_library_file(self):
+        self.assertIn("grep", explainer.lookup("grep")["synopsis"])
+        self.assertIn("Ctrl+F", explainer.explain("grep", "noob"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lib_file = Path(tmp) / "library.json"
+            lib_file.write_text(json.dumps({
+                "commands": {
+                    "ripgrep": {
+                        "name": "ripgrep",
+                        "synopsis": "rg [options] pattern [path]",
+                        "description": "Fast recursive line-oriented search tool.",
+                        "short": "Fast text search tool written in Rust.",
+                        "examples": ["rg TODO ."],
+                        "category": "text",
+                    }
+                }
+            }))
+            with mock.patch.object(explainer, "_LIBRARY_FILE", str(lib_file)), \
+                 mock.patch.object(explainer, "_LIBRARY_DATA", None), \
+                 mock.patch.object(explainer, "_LIBRARY_LOADED", False):
+                self.assertTrue(explainer.library_available())
+                self.assertEqual(explainer.library_size(), 1)
+                out = explainer.explain("ripgrep", "learner")
+                self.assertIn("Fast recursive line-oriented search tool", out)
+            explainer._LIBRARY_DATA = None
+            explainer._LIBRARY_LOADED = False
+
+
+class CLIDoctorAndUpdaterTests(unittest.TestCase):
+    """Test CLI commands, doctor report shape, updater helpers, and package remap flow."""
+
+    def test_cli_version_help_recipes(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            handled = vernux.handle_cli_args(["--version"])
+        self.assertTrue(handled)
+        self.assertIn(VERSION, buf.getvalue())
+        self.assertIn("PURE DATA ENGINE", buf.getvalue())
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            handled = vernux.handle_cli_args(["help"])
+        self.assertTrue(handled)
+        text = buf.getvalue()
+        self.assertIn("offline", text.lower())
+        self.assertNotIn("ai-setup", text)
+        self.assertNotIn("install-model", text)
+
+    def test_doctor_checks_count_and_no_ai(self):
+        with mock.patch.object(doctor, "_run", return_value=("", 1)), \
+             mock.patch("shutil.which", return_value=None):
+            checks = doctor.run_all_checks()
+            quick = doctor.run_quick_checks()
+        self.assertEqual(len(checks), 20)
+        self.assertEqual(len(quick), 6)
+        names = [c["name"] for c in checks]
+        self.assertNotIn("models.json", names)
+        self.assertNotIn("llama.cpp", names)
+        self.assertNotIn("Local AI model", names)
+
+        data_chk = doctor.check_vernux_data()
+        self.assertEqual(data_chk["status"], "ok")
+
+    def test_process_match_remaps_package_and_uses_correct_confirm_args(self):
+        fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
+        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(packages, "is_installed", return_value=False), \
+             mock.patch.object(vernux.ui, "confirm", return_value=True) as mock_confirm, \
+             mock.patch.object(vernux, "run", return_value={
+                 "stdout": "", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
+             }) as mock_run:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                vernux.process_match("install gcc", "noob")
+            mock_confirm.assert_called_once()
+            mock_run.assert_called_once()
+            called_cmd = mock_run.call_args[0][0]
+            self.assertEqual(called_cmd, "pkg install clang -y")
+
+    def test_process_match_question_answers_offline(self):
+        fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
+        with mock.patch.object(vernux, "load_profile", return_value=fake_profile):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                vernux.process_match("how to use grep", "learner")
+        out = buf.getvalue()
+        self.assertIn("GREP", out)
+        self.assertNotIn("ai-setup", out)
+
+        # Action-style questions like checking storage still resolve to commands
+        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(vernux.ui, "confirm", return_value=True), \
+             mock.patch.object(vernux, "run", return_value={
+                 "stdout": "", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
+             }) as mock_run:
+            with redirect_stdout(io.StringIO()):
+                vernux.process_match("how do i check storage", "noob")
+            self.assertEqual(mock_run.call_args[0][0], "df -h ~")
+
+    def test_updater_version_and_ref_pinning(self):
+        self.assertTrue(updater.compare_versions("0.8.0", "0.9.0"))
+        self.assertFalse(updater.compare_versions("0.9.0", "0.9.0"))
+        self.assertEqual(updater._resolve_raw_base("v0.9.0"), "https://raw.githubusercontent.com/DeVenLucaz/Vernux/v0.9.0")
+        self.assertEqual(updater._resolve_raw_base(""), "https://raw.githubusercontent.com/DeVenLucaz/Vernux/main")
+
+    def test_build_db_merge_preserves_rich_dataset(self):
+        existing = [{"id": "a", "triggers": ["a"], "command": "echo a", "safety": "green", "requires": []}]
+        seeds = [
+            {"id": "a", "triggers": ["old"], "command": "old", "safety": "green", "requires": []},
+            {"id": "b", "triggers": ["b"], "command": "echo b", "safety": "green", "requires": []},
+        ]
+        merged = build_db._merge_by_key(existing, seeds, "id")
+        self.assertEqual(len(merged), 2)
+        self.assertEqual(merged[0]["command"], "echo a")
+
+
+if __name__ == "__main__":
+    unittest.main()

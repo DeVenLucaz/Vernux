@@ -1,6 +1,6 @@
 # =============================================================================
 # vernux.py — VERNUX Entry Point & CLI
-# Version: 0.6.0 | Phase 5 — Polish & Release
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import sys
@@ -22,16 +22,9 @@ from modules.explainer      import explain, search_commands, library_available, 
 from modules.packages       import resolve_name, get_install_advice, format_install_advice
 from modules.reality_bridge import explain_scenario
 from modules.context        import get_session
-from modules.recipes        import match_recipe, run_recipe, load_recipes
+from modules.recipes        import match_recipe, suggest_recipes, run_recipe, load_recipes
 from modules.notify         import build_pre_task_notice
 from modules.updater        import run_full_update, check_for_update
-from modules.interpreter    import (
-    query as llm_query, is_available as llm_available,
-    query_explain as llm_query_explain,
-    select_model, list_installed_models,
-    download_model, get_download_advice,
-    run_ai_setup_wizard, get_active_api_config,
-)
 from modules                import ui
 
 
@@ -83,35 +76,37 @@ def first_run_setup():
 # ---------------------------------------------------------------------------
 # Explain handler
 # ---------------------------------------------------------------------------
-def handle_explain(args_str: str, mode: str):
+def handle_explain(args_str: str, mode: str) -> bool:
     """
-    Explain a command or search the library.
-    Priority: COMMAND_DICT -> library.json -> close-match suggestions -> LLM
+    Explain a command or search the offline knowledge base.
+    Priority: COMMAND_DICT -> library.json -> close-match search.
+    Returns True if a command explanation or search result was found.
     """
     cmd = args_str.strip()
     if not cmd:
         lib_count = library_size()
-        hint = f" ({lib_count} commands available)" if lib_count else ""
+        hint = f" ({lib_count} commands in library)" if lib_count else ""
         print(f"\n  {ui.YELLOW}Usage: explain <command>{ui.RESET}{hint}\n")
-        return
+        return False
 
     # Search mode — keyword search across dict + library
-    if cmd.startswith("search "):
-        query   = cmd[7:].strip()
+    search_m = re.match(r"^search\s+(.+)$", cmd, re.IGNORECASE)
+    if search_m:
+        query   = search_m.group(1).strip()
         results = search_commands(query)
         if results:
-            print(f"\n  {ui.CYAN}Commands matching \'{query}\':{ui.RESET}")
+            print(f"\n  {ui.CYAN}Commands matching '{query}':{ui.RESET}")
             for name, desc in results[:12]:
                 print(f"  {ui.BOLD}{name:<22}{ui.RESET} {ui.GRAY}{desc}{ui.RESET}")
             print()
-        else:
-            print(f"\n  {ui.GRAY}No commands found for \'{query}\'.{ui.RESET}\n")
-        return
+            return True
+        print(f"\n  {ui.GRAY}No commands found for '{query}'.{ui.RESET}\n")
+        return False
 
     # Step 1: offline lookup (COMMAND_DICT + library.json)
     result = explain(cmd, mode)
     not_found = (
-        "I don\'t have offline documentation" in result or
+        "I don't have offline documentation" in result or
         "not found in offline" in result or
         "not have offline" in result
     )
@@ -120,55 +115,66 @@ def handle_explain(args_str: str, mode: str):
         print()
         print(result)
         print()
-        return
+        return True
 
-    # Step 2: library search for close matches on partial/misspelled input
+    # Step 2: close matches on partial/misspelled input
     close = search_commands(cmd)
     if close:
-        print(f"\n  {ui.GRAY}No exact match for \'{cmd}\'. Similar commands:{ui.RESET}")
+        print(f"\n  {ui.GRAY}No exact match for '{cmd}'. Similar commands:{ui.RESET}")
         for name, desc in close[:5]:
             print(f"  {ui.CYAN}▸{ui.RESET}  {ui.BOLD}{name:<22}{ui.RESET} {ui.GRAY}{desc[:60]}{ui.RESET}")
         print(f"\n  {ui.GRAY}Try: explain {close[0][0]}{ui.RESET}\n")
-        return
-
-    # Step 3: LLM explain fallback
-    if llm_available():
-        print(f"\n  {ui.GRAY}Looking that up with AI...{ui.RESET}\n")
-        with ui.Spinner("Thinking (local AI)"):
-            ai_answer = llm_query_explain(cmd)
-        if ai_answer:
-            print()
-            print(f"  {ui.CYAN}🤖 AI explains:{ui.RESET}")
-            for line in ai_answer.splitlines():
-                if line.strip():
-                    print(f"  {line.strip()}")
-            print()
-            return
+        return True
 
     # Final fallback — show the not-found message
     print()
     print(result)
     print()
+    return False
 
 
 # ---------------------------------------------------------------------------
 # Package intelligence
 # ---------------------------------------------------------------------------
-def check_package_before_install(user_input: str, mode: str) -> str | None:
-    for pat in [r"install\s+(\S+)", r"get\s+(\S+)",
-                r"need\s+(\S+)", r"pkg install\s+(\S+)"]:
-        m = re.search(pat, user_input.lower())
-        if m:
-            pkg     = m.group(1).rstrip(".,")
-            profile = load_profile()
-            ram_gb  = profile.get("ram", {}).get("available_gb", 4.0)
-            advice  = get_install_advice(pkg, mode, ram_gb)
-            msg     = format_install_advice(advice, mode)
-            if msg.strip():
-                return msg
-            if advice["remapped"]:
-                return f"  {ui.GRAY}(using '{advice['real_name']}' — correct Termux name){ui.RESET}"
-    return None
+def _apply_package_intelligence(user_input: str, command: str,
+                                params: dict, mode: str) -> tuple[str, bool]:
+    """
+    Resolve Termux package names, check device RAM/install state, and return
+    (possibly updated command, should_continue).
+    """
+    pkg = (params.get("package") or "").strip().rstrip(".,")
+    if not pkg:
+        for pat in (r"pkg\s+install\s+(\S+)", r"install\s+(\S+)",
+                    r"get\s+(\S+)", r"need\s+(\S+)"):
+            m = re.search(pat, user_input.lower())
+            if m:
+                pkg = m.group(1).rstrip(".,")
+                break
+    if not pkg or pkg.startswith("{"):
+        return command, True
+
+    profile = load_profile()
+    ram_gb  = profile.get("ram", {}).get("available_gb", 4.0)
+    advice  = get_install_advice(pkg, mode, ram_gb)
+
+    if advice["unavailable"]:
+        print(f"\n{format_install_advice(advice, mode)}\n")
+        return command, False
+
+    if advice["remapped"] and "pkg install" in command:
+        command = advice["install_cmd"]
+
+    msg = format_install_advice(advice, mode)
+    if msg.strip():
+        print(msg)
+    elif advice["remapped"] and mode != "pro":
+        print(f"  {ui.GRAY}(using '{advice['real_name']}' — correct Termux name){ui.RESET}")
+
+    if advice["installed"] and mode != "pro":
+        if not ui.confirm("Install anyway?"):
+            return command, False
+
+    return command, True
 
 
 # ---------------------------------------------------------------------------
@@ -192,132 +198,52 @@ def _is_question(user_input: str) -> bool:
 
 
 def _extract_topic(user_input: str) -> str:
-    """Pull the core topic word(s) from a question for follow-up hints."""
-    # Strip common question prefixes
+    """Pull the core topic word(s) from a question for offline lookup hints."""
     cleaned = re.sub(
         r"^(what\s+is|what\s+are|what\s+does|what'?s|how\s+does|"
         r"explain|tell\s+me\s+about|describe|why\s+is|why\s+does|"
         r"how\s+do\s+i|how\s+to|when\s+to\s+use|is\s+a|can\s+i)\s+",
         "", user_input.strip(), flags=re.IGNORECASE
     ).strip()
-    # Return first 3 words max
+    cleaned = re.sub(r"^(use|run)\s+", "", cleaned, flags=re.IGNORECASE).strip()
     return " ".join(cleaned.split()[:3])
 
 
 # ---------------------------------------------------------------------------
-# LLM fallback
+# Offline question lookup
 # ---------------------------------------------------------------------------
-def try_llm_fallback(user_input: str, mode: str) -> bool:
-    if not llm_available():
-        return False
-
-    session = get_session()
-    profile = load_profile()
-    brand   = profile.get("brand", "")
-
-    # --- Intent detection: question vs action ---
-    if _is_question(user_input):
-        return _llm_explain_flow(user_input, mode)
-
-    # --- Action flow: generate bash command ---
-    command = None
-    with ui.Spinner("Thinking (local AI)"):
-        command = llm_query(user_input)
-    if not command:
-        # Command query but AI returned nothing — try explain as last resort
-        return _llm_explain_flow(user_input, mode)
-
-    print()
-    if mode == "noob":
-        print(f"  {ui.CYAN}🤖 The AI suggests:{ui.RESET}")
-        print(f"  {command}")
-    elif mode == "learner":
-        print(f"  {ui.CYAN}🤖 AI generated:{ui.RESET}")
-        print(f"  {ui.GRAY}$ {command}{ui.RESET}")
-    else:  # pro
-        print(f"  {ui.GRAY}$ {command}{ui.RESET}")
-
-    safety = classify(command, session.to_safety_context())
-    level  = safety["level"]
-    if safety["hard_stop"]:
-        ui.print_safety_warning("skull", safety["reason"])
-        print(f"  {ui.RED}AI suggested a dangerous command. Not running.{ui.RESET}\n")
-        return True
-    if level != "green":
-        ui.print_safety_warning(level, safety["reason"])
-    notice = build_pre_task_notice(command, brand, mode)
-    if notice:
-        print(notice)
-    if not ui.confirm("Run this AI-generated command?"):
-        ui.print_info("Cancelled.")
-        return True
-    exec_result = run(command, cwd=session.get_cwd())
-    if exec_result["exit_code"] == 0:
-        session.update_cwd(resolve_new_cwd(command, session.get_cwd()))
-    session.log_command(user_input, command, exec_result["exit_code"])
-    ui.print_result(exec_result["stdout"], exec_result["stderr"],
-                    exec_result["exit_code"], mode, exec_result["translated_error"],
-                    command=command)
-    if exec_result["exit_code"] == 0 and not exec_result["stdout"].strip():
-        ui.print_success("Done.", mode)
-    return True
-
-
-def _llm_explain_flow(user_input: str, mode: str) -> bool:
+def try_question_lookup(user_input: str, mode: str, direct_only: bool = False) -> bool:
     """
-    Handle explanation/question queries via AI.
-    Mode-aware output:
-      noob    — plain English answer, then friendly 'learn more' prompt
-      learner — explanation + related command shown with breakdown hint
-      pro     — concise answer + command on one line, no hand-holding
-    Returns True if AI gave a useful answer, False otherwise.
+    Answer natural-language questions (e.g. 'how to use grep', 'tell me about tar')
+    using offline command documentation without running arbitrary commands.
     """
-    answer = None
-    with ui.Spinner("Thinking (local AI)"):
-        answer = llm_query_explain(user_input)
-    if not answer:
+    if not _is_question(user_input):
         return False
 
     topic = _extract_topic(user_input)
-    print()
+    if not topic:
+        return False
 
-    if mode == "noob":
-        print(f"  {ui.CYAN}🤖 Here's what that means:{ui.RESET}")
-        print()
-        for line in answer.splitlines():
-            if line.strip():
-                print(f"  {line.strip()}")
-        print()
-        print(f"  {ui.GREEN}Want to learn more?{ui.RESET}")
-        print(f"  {ui.GRAY}Try: explain {topic}   or   library {topic}{ui.RESET}")
-        print()
+    candidates = [topic, topic.split()[0]] + _extract_command_tokens(user_input)
+    for candidate in candidates:
+        if lib_lookup(candidate):
+            print()
+            print(explain(candidate, mode))
+            print()
+            return True
 
-    elif mode == "learner":
-        print(f"  {ui.CYAN}🤖 AI explains:{ui.RESET}")
-        print()
-        for line in answer.splitlines():
-            if line.strip():
-                print(f"  {line.strip()}")
-        print()
-        # Try to also surface a related command hint
-        results = search_commands(topic)
-        if results:
-            name, desc = results[0]
-            print(f"  {ui.GRAY}Related command: {ui.BOLD}{name}{ui.RESET}{ui.GRAY} — {desc[:55]}{ui.RESET}")
-            print(f"  {ui.GRAY}Try: explain {name}   or   library {name}{ui.RESET}")
-        print()
+    if direct_only:
+        return False
 
-    else:  # pro
-        # Compact: one paragraph, then command if found
-        first_para = answer.strip().splitlines()[0] if answer.strip() else answer.strip()
-        print(f"  {ui.GRAY}{first_para}{ui.RESET}")
-        results = search_commands(topic)
-        if results:
-            name, _ = results[0]
-            print(f"  {ui.GRAY}→ explain {name}{ui.RESET}")
-        print()
+    results = search_commands(topic)
+    if results:
+        print(f"\n  {ui.CYAN}📚 Offline matches for '{topic}':{ui.RESET}")
+        for name, desc in results[:5]:
+            print(f"  {ui.CYAN}▸{ui.RESET}  {ui.BOLD}{name:<22}{ui.RESET} {ui.GRAY}{desc[:60]}{ui.RESET}")
+        print(f"\n  {ui.GRAY}Try: explain {results[0][0]}{ui.RESET}\n")
+        return True
 
-    return True
+    return False
 
 # ---------------------------------------------------------------------------
 # Library auto-suggest — called from process_match on unknown input
@@ -345,31 +271,27 @@ def _extract_command_tokens(user_input: str) -> list:
 
 def library_auto_suggest(user_input: str, mode: str) -> bool:
     """
-    When pattern matching fails, check the library for:
+    When pattern matching fails, check built-in COMMAND_DICT and library.json for:
       1. Direct command name match (e.g. user typed "ripgrep" or "what is ripgrep")
       2. Keyword search match on the input words
 
     Returns True if we printed something useful (caller should return early).
     Returns False if nothing found (caller continues to next fallback).
     """
-    if not library_available():
-        return False
-
     tokens = _extract_command_tokens(user_input)
     if not tokens:
         return False
 
-    # Step 1: try each token as a direct command name lookup
+    # Step 1: try each token as a direct command name lookup (COMMAND_DICT + library)
     for token in tokens:
         entry = lib_lookup(token)
         if entry:
-            # Found a direct hit — print a compact "did you know" card
-            short   = entry.get("short", entry.get("noob", ""))[:140]
+            short    = entry.get("short", entry.get(mode, entry.get("noob", "")))[:140]
             synopsis = entry.get("synopsis", token)
             examples = entry.get("examples", [])
             cat      = entry.get("category", "")
 
-            print(f"\n  {ui.CYAN}📚 Found in library:{ui.RESET}  {ui.BOLD}{token}{ui.RESET}"
+            print(f"\n  {ui.CYAN}📚 Found in knowledge base:{ui.RESET}  {ui.BOLD}{token}{ui.RESET}"
                   + (f"  {ui.GRAY}[{cat}]{ui.RESET}" if cat else ""))
             print(f"  {ui.GRAY}{synopsis}{ui.RESET}")
             if short:
@@ -379,17 +301,16 @@ def library_auto_suggest(user_input: str, mode: str) -> bool:
             print(f"\n  {ui.GRAY}Full entry: library {token}  |  Explain: explain {token}{ui.RESET}\n")
             return True
 
-    # Step 2: keyword search on the raw input (max 2 words to keep it focused)
+    # Step 2: keyword search on the raw input (max 3 words to keep it focused)
     query   = " ".join(tokens[:3])
     results = search_commands(query)
     if results:
-        # Only show if at least one result looks relevant (name or desc contains a token)
         relevant = [
             (name, desc) for name, desc in results
             if any(t in name or t in desc.lower() for t in tokens)
         ]
         if relevant:
-            print(f"\n  {ui.CYAN}📚 Library suggestions for '{user_input}':{ui.RESET}\n")
+            print(f"\n  {ui.CYAN}📚 Suggestions for '{user_input}':{ui.RESET}\n")
             for name, desc in relevant[:4]:
                 entry   = lib_lookup(name)
                 ex      = entry.get("examples", [""])[0] if entry else ""
@@ -411,37 +332,41 @@ def process_match(user_input: str, mode: str) -> None:
         for line in rb.splitlines():
             print(f"  {line}")
         print()
+    if try_question_lookup(user_input, mode, direct_only=True):
+        return
     result = match(user_input)
     if not result["found"]:
-        # Priority 1: LLM fallback (if model is installed)
-        if try_llm_fallback(user_input, mode):
+        # Priority 1: offline question/documentation lookup
+        if try_question_lookup(user_input, mode):
             return
-        # Priority 2: library auto-suggest (offline, no model needed)
+        # Priority 2: built-in dictionary & library auto-suggest (100% offline)
         if library_auto_suggest(user_input, mode):
             return
-        # Priority 3: fuzzy pattern candidates ("did you mean?")
+        # If Reality Bridge already answered the user's question, stop cleanly
+        if rb:
+            return
+        # Priority 3: close recipe or fuzzy pattern candidates ("did you mean?")
+        recipe_hints = suggest_recipes(user_input)
+        if recipe_hints:
+            print(f"\n  {ui.CYAN}📋 Related recipes:{ui.RESET}")
+            for rec in recipe_hints[:2]:
+                print(f"  {ui.CYAN}▶{ui.RESET}  {ui.BOLD}{rec['triggers'][0]}{ui.RESET}"
+                      f"  {ui.GRAY}— {rec.get('description', '')[:55]}{ui.RESET}")
+            print()
+            return
         if result["candidates"]:
             ui.print_did_you_mean(result["candidates"])
         else:
-            # Dead end — show install-model tip or rephrase hint
-            if library_available():
-                tip = "try: explain <command>  or  library search <term>"
-            elif not llm_available():
-                tip = "type 'ai-setup' to add AI (API or local model), or try: library search <term>"
-            else:
-                tip = "try rephrasing"
+            tip = "try: explain <command>, library search <term>, or recipes"
             ui.print_info(f"I don't know how to do that yet. {tip}.")
         return
     pattern = result["pattern"]
     params  = result["params"]
     command = fill_params(pattern.get("command", ""), params)
     if "pkg install" in command or "pip install" in command:
-        pkg_advice = check_package_before_install(user_input, mode)
-        if pkg_advice:
-            print(pkg_advice)
-            if "already installed" in pkg_advice.lower() and mode != "pro":
-                if not ui.confirm("Install anyway?"):
-                    return
+        command, should_continue = _apply_package_intelligence(user_input, command, params, mode)
+        if not should_continue:
+            return
     safety = classify(command, session.to_safety_context())
     level  = safety["level"]
     if safety["hard_stop"]:
@@ -463,7 +388,7 @@ def process_match(user_input: str, mode: str) -> None:
     notice = build_pre_task_notice(command, brand, mode)
     if notice:
         print(notice)
-    if requires_confirmation(mode, level):
+    if requires_confirmation(level, mode):
         confirmed = ui.confirm("Run this?", require_yes=requires_explicit_yes(level))
         if not confirmed:
             ui.print_info("Cancelled.")
@@ -516,7 +441,7 @@ def handle_library(args_str: str, mode: str):
             print(f"\n  {ui.CYAN}{ui.BOLD}📚 Command Library{ui.RESET}  {ui.GREEN}●{ui.RESET} {lib_count} commands, 100% offline")
         else:
             print(f"\n  {ui.CYAN}{ui.BOLD}📚 Command Library{ui.RESET}  {ui.RED}●{ui.RESET} not built yet")
-            print(f"  {ui.GRAY}Build it: python tools/fetch_library.py{ui.RESET}\n")
+            print(f"  {ui.GRAY}Build it: python3 tools/build_library_tldr.py  (or run: vernux update){ui.RESET}\n")
             return
         cats = list_categories()
         cat_preview = ", ".join(sorted(cats)[:8])
@@ -611,7 +536,7 @@ def handle_library(args_str: str, mode: str):
                 print(f"  {ui.CYAN}▸{ui.RESET}  {ui.BOLD}{name:<22}{ui.RESET} {ui.GRAY}{desc[:60]}{ui.RESET}")
             print(f"\n  {ui.GRAY}Try: library {close[0][0]}{ui.RESET}\n")
         else:
-            hint = "run: python tools/fetch_library.py" if not library_available() else "try: library search <term>"
+            hint = "run: python3 tools/build_library_tldr.py" if not library_available() else "try: library search <term>"
             print(f"\n  {ui.GRAY}'{args}' not found. ({hint}){ui.RESET}\n")
         return
 
@@ -634,7 +559,6 @@ def handle_stats(mode: str):
     profile  = load_profile()
     patterns = load_patterns()
     recipes  = load_recipes()
-    installed = list_installed_models()
     print()
     print(f"  {ui.BOLD}VERNUX Session Stats{ui.RESET}")
     print(f"  {ui.GRAY}{'─' * 38}{ui.RESET}")
@@ -644,79 +568,18 @@ def handle_stats(mode: str):
         print(f"  {ui.GRAY}    {', '.join(summary['packages_installed'][:5])}{ui.RESET}")
     print(f"  Current directory         : {summary['cwd']}")
     print(f"  {ui.GRAY}{'─' * 38}{ui.RESET}")
-    print(f"  VERNUX version : v{config_get('version', '0.6.0')} — {PHASE_NAME}")
+    print(f"  VERNUX version : v{VERSION} — {PHASE_NAME}")
     print(f"  Mode           : {config_get('mode','noob').upper()}")
     print(f"  Patterns loaded: {len(patterns)}")
     print(f"  Recipes loaded : {len(recipes)}")
     ram = profile.get('ram', {}).get('total_gb', 0)
     tier = profile.get('tier', '?')
     print(f"  Device         : {profile.get('brand','?').capitalize()}, {ram:.1f}GB RAM ({tier})")
-    if installed:
-        print(f"  AI model       : {installed[0]['name']}")
-    else:
-        print(f"  AI model       : not installed")
     if library_available():
-        print(f"  Command library: {library_size()} commands (Linux Command Library)")
+        print(f"  Command library: {library_size()} commands (100% offline)")
     else:
-        print(f"  Command library: not built  (run: python tools/fetch_library.py)")
+        print(f"  Command library: not built  (run: python3 tools/build_library_tldr.py)")
     print()
-
-
-# ---------------------------------------------------------------------------
-# Model installer
-# ---------------------------------------------------------------------------
-def handle_install_model(mode: str):
-    profile = load_profile()
-    ram_gb  = profile.get("ram", {}).get("total_gb", 2.0)
-    tier    = profile.get("tier", "low")
-    from modules.interpreter import _load_models
-    installed = list_installed_models()
-    if installed:
-        print(f"\n  {ui.GREEN}Installed models:{ui.RESET}")
-        for m in installed:
-            print(f"  ✔  {m['name']} ({m['actual_size_mb']}MB)")
-        print()
-        if not ui.confirm("Download another model?"):
-            return
-    data       = _load_models()
-    compatible = [m for m in data.get("models", []) if ram_gb >= m["min_ram_gb"]]
-    if not compatible:
-        ui.print_error(f"No compatible models for {ram_gb:.1f}GB RAM.")
-        return
-    print(f"\n  {ui.BOLD}Compatible models ({ram_gb:.1f}GB RAM device):{ui.RESET}\n")
-    for i, m in enumerate(compatible, 1):
-        size_str = f"{m['size_mb']}MB"
-        rec = " ← recommended" if ram_gb >= m["recommended_ram_gb"] else ""
-        print(f"  [{i}] {m['name']:<35} {size_str}{ui.GREEN}{rec}{ui.RESET}")
-    print()
-    try:
-        choice = input(f"  {ui.CYAN}Choose (1-{len(compatible)}): {ui.RESET}").strip()
-        idx = int(choice) - 1
-        if not 0 <= idx < len(compatible):
-            raise ValueError
-    except (ValueError, KeyboardInterrupt, EOFError):
-        ui.print_error("Cancelled.")
-        return
-    model = compatible[idx]
-    print(f"\n{get_download_advice(model, tier, mode)}\n")
-    if not ui.confirm(f"Download {model['name']}?"):
-        return
-    print(f"\n  {ui.YELLOW}⚠  Keep Termux open. Use tmux for safety.{ui.RESET}\n")
-    success = download_model(model)
-    if success:
-        set_value("llm_enabled", True)
-        set_value("llm_model", model["file"])
-        ui.print_success(f"Model downloaded: {model['name']}", mode)
-        print(f"  {ui.GRAY}AI fallback is now active.{ui.RESET}\n")
-    else:
-        ui.print_error("Download failed. Check internet and try again.")
-
-
-# ---------------------------------------------------------------------------
-# AI setup — configure API or local backend
-# ---------------------------------------------------------------------------
-def handle_ai_setup(mode: str):
-    run_ai_setup_wizard(mode)
 
 
 # ---------------------------------------------------------------------------
@@ -724,26 +587,15 @@ def handle_ai_setup(mode: str):
 # ---------------------------------------------------------------------------
 def print_help(mode: str):
     recipes  = load_recipes()
-    llm_on   = llm_available()
     patterns = load_patterns()
     print()
-    print(f"{ui.BOLD}  VERNUX v{VERSION} — {mode.upper()} mode{ui.RESET}")
-    if llm_on:
-        api_cfg = get_active_api_config()
-        if api_cfg:
-            print(f"  {ui.GREEN}🤖 AI: {api_cfg.get('provider','API')} / {api_cfg.get('model','?')}{ui.RESET}")
-        else:
-            installed = list_installed_models()
-            model_name = installed[0]['name'] if installed else "active"
-            print(f"  {ui.GREEN}🤖 Local AI: {model_name}{ui.RESET}")
-    else:
-        print(f"  {ui.GRAY}🤖 AI: not active — type 'ai-setup' to configure{ui.RESET}")
+    print(f"{ui.BOLD}  VERNUX v{VERSION} — {mode.upper()} mode (100% offline data engine){ui.RESET}")
     lib_count = library_size()
     if lib_count:
-        print(f"  {ui.GREEN}📚 Library: {lib_count} commands (Linux Command Library){ui.RESET}")
+        print(f"  {ui.GREEN}📚 Library: {lib_count} commands (Linux Command Library + tldr-pages){ui.RESET}")
     else:
-        print(f"  {ui.GRAY}📚 Library: not built — run: python tools/fetch_library.py{ui.RESET}")
-    print(f"  {ui.GRAY}{len(patterns)} patterns, {len(recipes)} recipes{ui.RESET}")
+        print(f"  {ui.GRAY}📚 Library: not built — run: python3 tools/build_library_tldr.py{ui.RESET}")
+    print(f"  {ui.GRAY}{len(patterns)} patterns, {len(recipes)} recipes, zero external dependencies{ui.RESET}")
     print()
     print("  Say what you want to do:")
     for ex in ["install python", "what is grep", "check storage",
@@ -757,14 +609,12 @@ def print_help(mode: str):
     print()
     print(f"  {ui.BOLD}Commands:{ui.RESET}")
     for cmd, desc in [
-        ("vernux doctor",        "health check (23 checks)"),
-        ("vernux update",        "update VERNUX + data"),
+        ("vernux doctor",        "health check (20 checks)"),
+        ("vernux update",        "update VERNUX + offline data"),
         ("vernux stats",         "session summary"),
         ("vernux explain <cmd>", "explain any command"),
         ("vernux config mode",   "noob / learner / pro"),
         ("vernux recipes",       "list all recipes"),
-        ("ai-setup",             "configure AI backend (API key or local model)"),
-        ("install-model",        "download a local GGUF model"),
         ("vernux library <cmd>",       "look up any command offline"),
         ("vernux library search <term>","keyword search across library"),
         ("vernux library related <cmd>","find commands in same category"),
@@ -830,6 +680,11 @@ def handle_cli_args(args: list) -> bool:
         ui.print_doctor_report(checks)
         return True
 
+    if cmd == "quick-doctor":
+        checks = run_quick_checks()
+        ui.print_doctor_report(checks)
+        return True
+
     if cmd == "update":
         handle_update(config_get("mode", "noob"))
         return True
@@ -848,8 +703,10 @@ def handle_cli_args(args: list) -> bool:
                 print(f"\n  {ui.RED}✗{ui.RESET}  Unknown mode. Choose: noob, learner, pro\n")
         else:
             cfg = load_config()
+            lib_count = library_size()
             print(f"\n  Mode      : {ui.BOLD}{cfg.get('mode','noob').upper()}{ui.RESET}")
-            print(f"  LLM       : {'enabled' if cfg.get('llm_enabled') else 'disabled'}")
+            print(f"  Version   : v{VERSION} ({PHASE_NAME})")
+            print(f"  Library   : {f'{lib_count} commands' if lib_count else 'not built'}")
             print(f"  First run : {cfg.get('first_run', False)}\n")
         return True
 
@@ -861,31 +718,15 @@ def handle_cli_args(args: list) -> bool:
         print_recipes_list()
         return True
 
-    if cmd in ("install-model", "install_model"):
-        handle_install_model(config_get("mode", "noob"))
-        return True
-
-    if cmd in ("ai-setup", "ai_setup", "setup-ai"):
-        handle_ai_setup(config_get("mode", "noob"))
-        return True
-
     if cmd in ("--version", "-v", "version"):
-        print(f"\n  VERNUX v{VERSION} — Phase {PHASE_NAME}")
-        installed = list_installed_models()
-        if installed:
-            print(f"  AI model  : {installed[0]['name']}")
-        print()
+        print(f"\n  VERNUX v{VERSION} — {PHASE_NAME}\n")
         return True
 
     if cmd in ("library", "lib"):
-        # vernux library grep
-        # vernux library search compress
-        # vernux library category files
-        # vernux library related grep
         handle_library(" ".join(args[1:]), config_get("mode", "learner"))
         return True
 
-    if cmd in ("--help", "-h"):
+    if cmd in ("--help", "-h", "help"):
         print_help(config_get("mode", "noob"))
         return True
 
@@ -898,10 +739,10 @@ def handle_cli_args(args: list) -> bool:
 def repl(mode: str):
     patterns = load_patterns()
     recipes  = load_recipes()
-    llm_on   = llm_available()
-    ai_str   = f" + AI" if llm_on else ""
+    lib_cnt  = library_size()
+    lib_str  = f", {lib_cnt} library cmds" if lib_cnt else ""
     print(f"  {ui.GRAY}VERNUX v{VERSION} — {mode.upper()} — "
-          f"{len(patterns)} patterns, {len(recipes)} recipes{ai_str}. "
+          f"{len(patterns)} patterns, {len(recipes)} recipes{lib_str} (offline). "
           f"'help' or 'exit'.{ui.RESET}\n")
     prompt = ui.get_prompt(mode)
 
@@ -943,32 +784,9 @@ def repl(mode: str):
         if lower in ("recipes", "list recipes"):
             print_recipes_list()
             continue
-        if lower.startswith("library") or lower.startswith("lib "):
-            # "library grep" → args_part="grep"
-            # "lib search tar" → args_part="search tar"
-            if lower.startswith("library"):
-                args_part = lower[7:].strip()
-            else:
-                args_part = lower[4:].strip()
+        if lower in ("library", "lib") or lower.startswith(("library ", "lib ")):
+            args_part = lower.split(None, 1)[1].strip() if " " in lower else ""
             handle_library(args_part, mode)
-            continue
-        if lower in ("install-model", "install model", "add ai", "download model"):
-            handle_install_model(mode)
-            continue
-        if lower in ("ai-setup", "setup ai", "configure ai", "ai setup"):
-            handle_ai_setup(mode)
-            continue
-        if lower in ("ai status", "llm status", "model status"):
-            api_cfg = get_active_api_config()
-            if api_cfg:
-                print(f"\n  {ui.GREEN}✔ API backend: {api_cfg.get('provider','?')} / {api_cfg.get('model','?')}{ui.RESET}\n")
-            else:
-                installed = list_installed_models()
-                if installed:
-                    for m in installed:
-                        print(f"\n  {ui.GREEN}✔ {m['name']} ({m['actual_size_mb']}MB) — active{ui.RESET}\n")
-                else:
-                    print(f"\n  {ui.GRAY}No AI configured. Type 'ai-setup' to set up.{ui.RESET}\n")
             continue
 
         # Inline explain
@@ -999,7 +817,7 @@ def repl(mode: str):
             run_recipe(recipe, mode, brand)
             continue
 
-        # Single pattern → LLM fallback
+        # Single pattern → offline knowledge fallback
         process_match(user_input, mode)
 
 

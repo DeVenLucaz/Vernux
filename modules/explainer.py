@@ -1,14 +1,13 @@
 # =============================================================================
 # modules/explainer.py — Command Explainer & Offline Help
-# Version: 0.4.0 | Phase 1 — Library Enrichment
+# Version: 0.9.0 | Phase 8 — Pure Data Engine
 # =============================================================================
 #
-# Lookup priority (all offline after first build):
+# Lookup priority (100% offline):
 #   1. COMMAND_DICT  — curated Termux-aware entries with mode-aware depth
-#   2. LIBRARY       — data/library.json built from LinuxCommandLibrary.com
-#   3. LLM fallback  — interpreter.py (only if local model installed)
+#   2. LIBRARY       — data/library.json built from LinuxCommandLibrary + tldr-pages
 #
-# The library layer adds ~500 commands that COMMAND_DICT doesn't cover,
+# The library layer adds 700+ commands that COMMAND_DICT doesn't cover,
 # with real examples and descriptions. Users never need to switch apps.
 # =============================================================================
 
@@ -599,7 +598,7 @@ COMMAND_DICT = {
 
 # ---------------------------------------------------------------------------
 # Library layer — loaded lazily from data/library.json
-# Built by tools/fetch_library.py from LinuxCommandLibrary.com (Apache 2.0)
+# Built by tools/build_library_tldr.py (tldr-pages + LinuxCommandLibrary)
 # ---------------------------------------------------------------------------
 
 _LIBRARY_DATA  = None
@@ -767,7 +766,7 @@ def explain(cmd: str, mode: str = "learner") -> str:
 
     if not entry:
         lib_size = library_size()
-        lib_hint = f" ({lib_size} commands in library)" if lib_size else " (run: python tools/fetch_library.py)"
+        lib_hint = f" ({lib_size} commands in library)" if lib_size else " (run: python3 tools/build_library_tldr.py)"
         return (
             f"  I don't have offline documentation for '{cmd}' yet.{lib_hint}\n"
             f"  Try: man {cmd.split()[0]}  or  {cmd.split()[0]} --help"

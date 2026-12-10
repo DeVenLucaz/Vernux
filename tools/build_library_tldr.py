@@ -360,10 +360,14 @@ def merge_into_library(tldr_data: dict, existing_path: Path, overwrite: bool = F
         merged = {**tldr_data, **existing}
 
     # Update meta
+    lcl_count = sum(
+        1 for entry in existing.values()
+        if isinstance(entry, dict) and entry.get("source") != "tldr-pages"
+    )
     meta.update({
         "command_count":   len(merged),
         "tldr_entries":    len(tldr_data),
-        "lcl_entries":     len(existing),
+        "lcl_entries":     lcl_count,
         "sources":         ["LinuxCommandLibrary (Apache 2.0)", "tldr-pages (CC0 1.0)"],
         "tldr_credits":    "https://github.com/tldr-pages/tldr — CC0 1.0 Universal",
         "lcl_credits":     "https://github.com/SimonSchubert/LinuxCommandLibrary — Apache 2.0",
@@ -391,8 +395,9 @@ def main():
                     help="Test parse a single command name")
     args = ap.parse_args()
 
-    print("\n  VERNUX — tldr-pages Library Builder")
-    print("  Source: tldr-pages (CC0 1.0) — github.com/tldr-pages/tldr\n")
+    if not args.quiet:
+        print("\n  VERNUX — tldr-pages Library Builder")
+        print("  Source: tldr-pages (CC0 1.0) — github.com/tldr-pages/tldr\n")
 
     zip_bytes = download_tldr_zip(quiet=args.quiet)
     if not zip_bytes:
@@ -433,17 +438,18 @@ def main():
     with open(OUT_FILE, "w") as f:
         json.dump(result, f, indent=2, ensure_ascii=False)
 
-    total = result["meta"]["command_count"]
-    tldr  = result["meta"].get("tldr_entries", 0)
-    lcl   = result["meta"].get("lcl_entries", 0)
-    size  = OUT_FILE.stat().st_size // 1024
+    if not args.quiet:
+        total = result["meta"]["command_count"]
+        tldr  = result["meta"].get("tldr_entries", 0)
+        lcl   = result["meta"].get("lcl_entries", 0)
+        size  = OUT_FILE.stat().st_size // 1024
 
-    print(f"\n  ✓ library.json saved")
-    print(f"    Total commands : {total}")
-    print(f"    LCL entries    : {lcl}")
-    print(f"    tldr entries   : {tldr}")
-    print(f"    File size      : {size}KB")
-    print(f"    Output         : {OUT_FILE}\n")
+        print(f"\n  ✓ library.json saved")
+        print(f"    Total commands : {total}")
+        print(f"    LCL entries    : {lcl}")
+        print(f"    tldr entries   : {tldr}")
+        print(f"    File size      : {size}KB")
+        print(f"    Output         : {OUT_FILE}\n")
 
 
 if __name__ == "__main__":

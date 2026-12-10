@@ -37,20 +37,77 @@ def load_recipes(force_reload: bool = False) -> list[dict]:
 # Matching
 # ---------------------------------------------------------------------------
 
+_RECIPE_STOP_WORDS = {
+    "i", "want", "to", "a", "an", "the", "my", "me", "for", "on", "in",
+    "please", "help", "can", "you", "how", "do", "need", "would", "like",
+}
+
+
+def _score_recipe(text: str, recipe: dict) -> float:
+    """
+    Score how well user input matches a recipe.
+    Exact trigger substring matches score > 1.0 (longer trigger wins).
+    Otherwise falls back to token overlap score in [0.0, 1.0].
+    """
+    triggers = recipe.get("triggers", [])
+    best_sub = 0.0
+    for trigger in triggers:
+        t = trigger.lower().strip()
+        if t and t in text:
+            score = 1.0 + (len(t) / 200.0)
+            if score > best_sub:
+                best_sub = score
+    if best_sub > 0:
+        return best_sub
+
+    user_tokens = [
+        w for w in re.sub(r"[^\w\s]", " ", text).split()
+        if w not in _RECIPE_STOP_WORDS and len(w) > 1
+    ]
+    if not user_tokens:
+        return 0.0
+
+    best_tok = 0.0
+    for trigger in triggers:
+        trig_tokens = [
+            w for w in re.sub(r"[^\w\s]", " ", trigger.lower()).split()
+            if w not in _RECIPE_STOP_WORDS and len(w) > 1
+        ]
+        if not trig_tokens:
+            continue
+        hits = sum(1 for wt in user_tokens if wt in trig_tokens)
+        overlap = hits / max(len(user_tokens), len(trig_tokens))
+        if overlap > best_tok:
+            best_tok = overlap
+    return best_tok
+
+
 def match_recipe(user_input: str) -> dict | None:
-    """Match user input to a recipe by trigger phrases."""
+    """Match user input to a recipe using exact triggers or high-confidence token overlap."""
     text    = user_input.lower().strip()
     recipes = load_recipes()
     best    = None
-    best_score = 0
+    best_score = 0.0
     for recipe in recipes:
-        for trigger in recipe.get("triggers", []):
-            if trigger in text:
-                score = len(trigger)
-                if score > best_score:
-                    best_score = score
-                    best = recipe
-    return best
+        score = _score_recipe(text, recipe)
+        if score > best_score:
+            best_score = score
+            best = recipe
+    if best_score >= 0.65:
+        return best
+    return None
+
+
+def suggest_recipes(user_input: str, threshold: float = 0.35, limit: int = 3) -> list[dict]:
+    """Return close recipe candidates when no direct match triggered."""
+    text = user_input.lower().strip()
+    scored = []
+    for recipe in load_recipes():
+        score = _score_recipe(text, recipe)
+        if threshold <= score < 0.65:
+            scored.append((score, recipe))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [r for _, r in scored[:limit]]
 
 
 # ---------------------------------------------------------------------------
