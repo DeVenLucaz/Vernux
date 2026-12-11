@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/explainer.py — Command Explainer & Offline Help
-# Version: 0.9.0 | Phase 8 — Pure Data Engine
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 #
 # Lookup priority (100% offline):

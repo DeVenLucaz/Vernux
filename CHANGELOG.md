@@ -30,6 +30,35 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
 
 ---
 
+## [v0.9.1] — Phase 8 — Pure Data Engine — 2026-12-11
+
+### Added
+
+- **`noob` learning workflow (`vernux.py`, `modules/explainer.py`):**
+  - Added `explain last` (plus `what command ran`, `what did that run`, `explain that`, `show last command`) in the REPL and `vernux explain last` on the CLI to inspect the exact command from the last action with token-by-token breakdowns (`_build_command_parts`) and base command docs while staying in `noob` mode.
+  - Added natural mode switching phrases (`teach me`, `i want to learn`, `learn mode`, `learning mode`, `learner mode`, `simple mode`, `beginner mode`, `pro mode`, `expert mode`, plus `switch/change/use/set mode ...`).
+  - Added plain-English task explanation fallback in `handle_explain()` via `matcher.match()`, so explaining a Vernux phrase (e.g. `explain check open ports`) shows what command Vernux runs and its token parts.
+  - Preserved `tldr-pages` `noob`, `learner`, `pro`, `more_url`, and accurate source badges (`[tldr-pages]` vs `[Linux Command Library]`) inside `_library_lookup()` and `_format_entry()`.
+- **Phone beginner UX & executable safety (`vernux.py`, `modules/matcher.py`, `modules/ui.py`, `modules/safety.py`):**
+  - Added natural short phone phrases (`files`, `space`, `ram`, `downloads`, `go back`, `copy <folder> to downloads`, etc.), `1`/`2`/`3` quick-pick candidate execution, interactive prompts for missing placeholders, read-only fast-path execution without repetitive `[y/N]` prompts, and `Noob` output translators for `df`, `free`, `ifconfig`/`ip`, `du`, `grep`, and `find`.
+  - Fixed `open antigravity` / native app launch routing (`_APP_LAUNCH_ALIASES`) and runnable ELF/shebang resolution (`_resolve_executable`) so broken/shadowed binaries in `PATH` are skipped.
+- **Cross-device & cross-platform portability (`modules/device.py`, `modules/packages.py`, `modules/doctor.py`, `modules/recipes.py`, `data/recipes.json`, `vernux.py`, `install.sh`):**
+  - Added `detect_environment()` (`termux`, `linux`, `wsl`, `macos`), macOS `sysctl` RAM/CPU fallbacks and `vm_stat` memory fallback, and `~/storage/shared` storage probes when `/sdcard` is unavailable.
+  - Added `detect_pkg_manager()` and `adapt_pkg_command()` (`pkg`, `apt`, `dnf`, `pacman`, `apk`, `brew`) across patterns, prerequisites, recipes, and `install.sh` (with `~/.local/bin` install support outside Termux).
+  - Made `modules/doctor.py` keep all 20 checks while adapting Android-only checks cleanly on Linux/WSL/macOS hosts, and adapted `/sdcard/Download` / backup `$PREFIX` paths across Termux variants and desktops.
+
+### Changed & Fixed
+
+- **Termux command fixes & pattern deduplication (`data/patterns.json`, `tools/build_db.py`, `vernux.py`):**
+  - Fixed `show_ip_address` and `show_network_interfaces` to prefer `ifconfig` (working unrooted on Android) with automatic `ip addr show` fallback when `ifconfig` is absent; fixed `setup_local_web_server` IP detection in `data/recipes.json`.
+  - Replaced missing `which` in `check_command_exists` with POSIX `command -v {command}` (marked read-only in `modules/safety.py`), added `"requires": ["iproute2"]` to `check_open_ports`, pre-checked `pattern["requires"]` before execution, routed `watch`/`tsu`/`nethogs` through `run_interactive`, and synced `modules/mode.py`'s legacy `requires_confirmation` wrapper to `modules/safety.py`.
+  - Deduplicated colliding triggers and merged duplicate patterns cleanly (now `152` curated patterns with zero trigger collisions).
+- **Two-stage indexed matcher scaling (`modules/matcher.py`):**
+  - Added precompiled trigger tokens, cached length/character-guarded `_fuzzy_ratio()`, and `_TOKEN_INDEX` + `_VOCAB_BIGRAMS` / `_FUZZY_VOCAB_CACHE` lookup so pattern matching stays near constant latency (~`2.5–3.5ms`/query) even past `1,800+` patterns.
+- **Test coverage:** Expanded offline suite in `tests/test_vernux.py` to 31 tests covering beginner UX, `noob` learning tools, matcher scaling, audit fixes, and cross-device portability.
+
+---
+
 ## [v0.9.0] — Phase 8 — Pure Data Engine — 2026-12-10
 
 ### Removed (Full AI Removal)

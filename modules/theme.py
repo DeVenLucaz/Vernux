@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/theme.py — Oh-My-Zsh-Style Prompt Themes & Permanent Shell Setup
-# Version: 0.9.0 | Phase 8 — Pure Data Engine
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import os

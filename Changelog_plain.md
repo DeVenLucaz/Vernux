@@ -4,6 +4,24 @@ This file explains every update in simple language, no coding knowledge needed.
 
 ---
 
+## v0.9.1 — Works on More Devices & Explains As You Go — 11 December 2026
+
+### What's new
+- **Learn right inside Noob mode.** After VERNUX runs anything for you, type `explain last` (or `what command ran`) to see the exact command it ran and what each word means. Say `teach me` or `learn mode` anytime to see commands before they run, and `simple mode` to go back.
+- **Easier typing on phone keyboards.** Short everyday words like `files`, `space`, `ram`, `downloads`, `go back`, and `my ip` work right away without making you confirm harmless read-only checks, and suggestions can be picked by typing `1`, `2`, or `3`.
+- **Richer command explanations.** Asking `explain rg` or `explain check open ports` now shows clear beginner explanations from our `747+` command library or shows what VERNUX runs for that task.
+- **Open apps like Antigravity cleanly.** Typing `open antigravity` launches `agy` directly (skipping broken compatibility shims if another working binary is installed).
+
+### What works across more devices now
+- **Other Android phones & Termux setups:** If `ifconfig` isn't installed or `/sdcard/Download` isn't accessible directly, VERNUX falls back cleanly to `ip addr show`, `~/storage/downloads`, and your active Termux `$PREFIX`.
+- **Linux laptops, `proot-distro`, WSL, and macOS:** Installer and package commands now adapt cleanly (`apt-get`, `dnf`, `pacman`, `apk`, `brew`) instead of assuming Termux `pkg`, and `vernux doctor` adjusts its checks to match your device.
+
+### What was fixed & sped up
+- Fixed IP address, network interfaces, local web server IP detection, and `command -v` lookups that failed on Android devices without root or `which`.
+- Cleaned up duplicate triggers across all 152 built-in tasks and upgraded matching speed so VERNUX stays fast (~3 milliseconds) even as hundreds more commands are added.
+
+---
+
 ## v0.9.0 — Pure Data, Zero AI — 10 December 2026
 
 ### What changed

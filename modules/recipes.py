@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/recipes.py — Stateful Recipe Engine
-# Version: 0.4.0 | Phase 3 — Recipes
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json
@@ -8,6 +8,7 @@ import os
 import re
 from modules.safety   import classify
 from modules.executor import run, fill_params
+from modules.packages import adapt_pkg_command
 from modules.notify   import build_pre_task_notice
 from modules.context  import get_session
 from modules          import ui
@@ -160,7 +161,7 @@ def _check_prereq(step: dict, mode: str) -> bool:
     if result["exit_code"] == 0 and result["stdout"].strip():
         return True
 
-    install_cmd = step.get("prereq_install", f"pkg install {prereq} -y")
+    install_cmd = adapt_pkg_command(step.get("prereq_install", f"pkg install {prereq} -y"))
     if mode != "pro":
         print(f"\n  {ui.YELLOW}  {prereq} not found. Installing...{ui.RESET}")
     result2 = run(install_cmd)
@@ -198,7 +199,7 @@ def _run_step(step: dict, params: dict, mode: str,
 
     # Build command
     raw_command = step.get("command", "")
-    command     = fill_params(raw_command, params)
+    command     = adapt_pkg_command(fill_params(raw_command, params))
 
     # Show step header
     step_title = step.get("title", step["id"])

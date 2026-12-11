@@ -424,10 +424,10 @@
         {
           "id": "get_ip",
           "title": "Get your IP address",
-          "command": "ip addr show | grep 'inet ' | grep -v '127.0.0.1' | awk '{print $2}' | cut -d/ -f1 | head -1",
+          "command": "(command -v ifconfig >/dev/null && ifconfig || ip addr show) | grep 'inet ' | grep -v '127.0.0.1' | awk '{print $2}' | cut -d/ -f1 | sed 's/addr://' | head -1",
           "description_noob": "Finding your phone's IP address so you can open the server in a browser.",
-          "description_learner": "Showing local IP address for LAN access.",
-          "description_pro": "ip addr show",
+          "description_learner": "Showing local IP address for LAN access (uses ifconfig on Termux or ip addr on Linux).",
+          "description_pro": "ifconfig / ip local IP",
           "safety": "green"
         },
         {
@@ -489,7 +489,7 @@
         {
           "id": "create_backup",
           "title": "Create backup archive",
-          "command": "tar -czf /sdcard/Download/termux_backup_$(date +%Y%m%d_%H%M).tar.gz -C /data/data/com.termux/files ./home ./usr 2>/dev/null && echo 'Backup complete!'",
+          "command": "tar -czf /sdcard/Download/termux_backup_$(date +%Y%m%d_%H%M).tar.gz -C \"${PREFIX%/usr}\" ./home ./usr 2>/dev/null && echo 'Backup complete!'",
           "description_noob": "Creating your backup now. This includes all your files and installed packages. May take a minute.",
           "description_learner": "Archiving Termux home and usr directories. Date-stamped filename.",
           "description_pro": "tar -czf /sdcard/Download/termux_backup_$(date).tar.gz ./home ./usr",

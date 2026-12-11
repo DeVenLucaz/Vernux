@@ -1,33 +1,37 @@
 # VERNUX
 
-> **Turn your Termux terminal into plain English. No commands. No confusion. No giving up.**
+> **Turn your Termux or Linux terminal into plain English. Simple words. Clear explanations. Built for phones.**
 
+[![Status](https://img.shields.io/badge/Status-In%20Development-yellow.svg)]()
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Termux-green.svg)]()
-[![Version](https://img.shields.io/badge/Version-v0.9.0-orange.svg)]()
-[![Patterns](https://img.shields.io/badge/Patterns-151%2B-brightgreen.svg)]()
-[![Library](https://img.shields.io/badge/Library-700%2B%20commands-blue.svg)]()
+[![Platform](https://img.shields.io/badge/Platform-Android%20Termux%20%7C%20Linux%20%7C%20macOS-green.svg)]()
+[![Version](https://img.shields.io/badge/Version-v0.9.1-orange.svg)]()
+[![Patterns](https://img.shields.io/badge/Patterns-152%2B-brightgreen.svg)]()
+[![Library](https://img.shields.io/badge/Library-747%2B%20commands-blue.svg)]()
 [![Recipes](https://img.shields.io/badge/Recipes-10-brightgreen.svg)]()
 [![100% Offline](https://img.shields.io/badge/Engine-Pure%20Data%20(100%25%20Offline)-brightgreen.svg)]()
 [![Free Forever](https://img.shields.io/badge/Free-Forever-brightgreen.svg)]()
+
+> **🚧 Active Development (`v0.9.1` — Pre-1.0):** VERNUX is under active development. Core offline execution, beginner phone UX, learning tools, and cross-device portability work today, while new patterns, device quirks, and pre-`v1.0.0` polish continue to evolve.
 
 ---
 
 ## What is VERNUX?
 
-VERNUX is a free, open-source natural language interface for Termux on Android. Instead of memorizing bash commands, you describe what you want — VERNUX figures out the command, checks it's safe, warns you about risks, and runs it.
+VERNUX is a free, open-source natural language terminal layer built first for **Termux on Android** and portable across **Linux, WSL, `proot-distro`, and macOS**. Instead of memorizing flags on a small phone keyboard, type normal words — VERNUX finds the command, checks safety and prerequisites, runs it, translates results into plain English, and teaches you as you go.
 
 ```
-VERNUX 🟢 > install python
-VERNUX 🟢 > push my project to github
-VERNUX 🟢 > why is my storage full
-VERNUX 🟢 > compress and share my project folder
-VERNUX 🟢 > download youtube video
-VERNUX 🟢 > what is grep
-VERNUX 🟢 > set up local web server
+VERNUX 🟢 > files
+VERNUX 🟢 > space
+VERNUX 🟢 > what is my ip
+VERNUX 🟢 > explain last
+VERNUX 🟢 > teach me
+VERNUX 🟡 > install python
+VERNUX 🟡 > push my project to github
+VERNUX 🟢 > explain rg
 ```
 
-**VERNUX will always be completely free. It cannot be sold. The license enforces this permanently.**
+**VERNUX will always be completely free. It cannot be sold. The GPL v3 license enforces this permanently.**
 
 ---
 
@@ -38,15 +42,18 @@ curl -fsSL https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh |
 ```
 
 That's it. The installer:
-- Checks Python 3.8+ and git
+- Auto-detects **Termux**, **Linux (`apt`, `dnf`, `pacman`, `apk`)**, **WSL**, or **macOS (`brew`)**
+- Checks Python 3.8+ and `git` (and installs them via your package manager if missing)
 - Clones VERNUX to `~/vernux/`
-- Builds the pattern, package, and offline command databases
-- Profiles your device (RAM, brand, Android version)
+- Builds the `152` curated pattern database and `747+` offline command library (`tldr-pages` + Linux Command Library)
+- Profiles your device (platform, RAM tier, brand, storage)
 - Runs 100% offline with zero AI models or API keys (instant startup)
-- Optional always-on Termux shell + Oh-My-Zsh-style prompt themes (`vernux`, `robby`, `power`, `minimal`)
-- Creates a `vernux` command you can run from anywhere
+- Installs the `vernux` command to `$PREFIX/bin` on Termux or `~/.local/bin` on Linux/macOS
+- Optional always-on shell hook + Oh-My-Zsh-style prompt themes (`vernux`, `robby`, `power`, `minimal`)
 
-**Requirements:** Android device with [Termux](https://f-droid.org/en/packages/com.termux/) from F-Droid (not Play Store), Python 3.8+
+**Requirements:**
+- **Android (Primary):** [Termux](https://f-droid.org/en/packages/com.termux/) from F-Droid (not Play Store), Python 3.8+
+- **Desktop / WSL / `proot`:** Any Linux or macOS terminal with Python 3.8+ and `git`
 
 ---
 
@@ -87,15 +94,29 @@ Make VERNUX feel built into Termux just like Oh My Zsh:
 
 ---
 
+## Phone Beginner UX & Learning
+
+Designed for small phone keypads using everyday words (no cryptic terminal jargon or text-speak shortcuts needed):
+
+- **Short everyday phrases:** type `files`, `space`, `ram`, `battery`, `wifi`, `my ip`, `downloads`, `go back`, `make folder`, or `open antigravity` — safe read-only checks run immediately without extra `[y/N]` friction.
+- **Plain-English results & quick-picks:** `df`, `free`, `ifconfig`/`ip`, `du`, `grep`, and `find` outputs are summarized in friendly wording in Noob mode; near-miss suggestions can be run by tapping `1`, `2`, or `3`.
+- **Interactive prompts & dependency checks:** missing targets (e.g. `make folder`) prompt right away instead of failing, and missing tools (e.g. `termux-api`, `iproute2`, `openssl`) are detected cleanly before running.
+- **Learn inside Noob mode anytime:**
+  - `explain last` (or `what command ran`) shows the exact command Vernux just executed and breaks down every token/flag piece by piece.
+  - `explain <command or phrase>` (e.g. `explain rg`, `explain check open ports`) searches the curated dictionary, `747+` `tldr-pages` entries, and Vernux tasks offline.
+  - `teach me` / `learn mode` switches straight into **Learner** (`🟡`) so every command is shown and explained before running; `simple mode` switches back to **Noob** (`🟢`).
+
+---
+
 ## Modes
 
 | Mode | Who It's For | What It Shows |
 |---|---|---|
-| 🟢 **Noob** | Never used a terminal | Plain English only — no raw commands ever |
-| 🟡 **Learner** | Know a little, learning more | Commands shown + explained, undo hints |
-| 🔴 **Pro** | Know what you're doing | Fast, raw, minimal friction |
+| 🟢 **Noob** | Never used a terminal | Plain English by default; `explain last` or `teach me` whenever you want to learn |
+| 🟡 **Learner** | Know a little, learning more | Real command + token breakdown shown before running + undo hints |
+| 🔴 **Pro** | Know what you're doing | Fast execution, minimal friction, confirmations only for higher-risk actions |
 
-Switch anytime: `vernux config mode pro` or say `change mode learner` inside VERNUX.
+Switch anytime: type `teach me` / `learn mode` / `pro mode` / `simple mode` / `switch mode learner` inside VERNUX, or run `vernux config mode learner` from the shell.
 
 ---
 
@@ -117,7 +138,7 @@ Every command is classified before it runs:
 
 ## Offline Command Library
 
-VERNUX ships with a built-in command reference library covering 500+ commands — no internet, no app switching, no separate reference app needed.
+VERNUX ships with an offline command reference library covering **747+ commands** built from `tldr-pages` and Linux Command Library — no internet or separate reference app needed.
 
 ```
 VERNUX 🟡 > library grep
@@ -127,13 +148,11 @@ VERNUX 🟡 > library related curl
 VERNUX 🟡 > library categories
 ```
 
-When you type something VERNUX doesn't recognise as a task, it automatically checks its built-in command dictionary, offline library, and related recipes before falling back to closest pattern hints.
+When you type something VERNUX doesn't recognize as a task, it automatically checks its built-in command dictionary, offline library, and related recipes before offering `1`/`2`/`3` quick-pick pattern hints.
 
-The offline command library (710+ commands) is built automatically during install and refreshed on every `vernux update`. No manual steps needed.
-
-To rebuild manually if needed:
+To rebuild the offline library manually if needed:
 ```bash
-python tools/build_library_tldr.py
+python3 tools/build_library_tldr.py
 ```
 
 ---
@@ -212,19 +231,29 @@ On low-RAM devices, VERNUX warns before installing heavy packages and suggests l
 
 ---
 
+## Cross-Device Compatibility
+
+VERNUX keeps full Android/Termux intelligence while adapting cleanly to other devices:
+- **Other Android / Termux builds:** falls back between `ifconfig` and `ip addr show`, between `/sdcard/Download` and `~/storage/downloads`, and respects custom `$PREFIX` locations for backups and binaries.
+- **Linux (`apt`, `dnf`, `pacman`, `apk`), `proot-distro`, WSL, and macOS (`brew`):** auto-detects the host OS and package manager, translates `pkg` commands automatically, maps `/sdcard/Download` to `~/Downloads`, falls back to `sysctl`/`vm_stat` on macOS, and avoids false Android warnings in `vernux doctor`.
+
+---
+
 ## Requirements
 
 | Requirement | Notes |
 |---|---|
-| Android | Any version supported by Termux |
-| Termux | Install from [F-Droid](https://f-droid.org/en/packages/com.termux/) — NOT Play Store |
-| Python | 3.8+ — `pkg install python3` (stdlib only — zero pip dependencies) |
-| Storage | ~20MB for VERNUX + offline command library (no multi-GB models) |
+| Android (Termux) | Install [Termux from F-Droid](https://f-droid.org/en/packages/com.termux/) — NOT Google Play Store |
+| Linux / WSL / macOS | Works on Debian, Ubuntu, Fedora, Arch, Alpine, `proot-distro`, WSL, and macOS |
+| Python | 3.8+ (`pkg install python3` or OS package manager; stdlib only — zero pip dependencies) |
+| Storage | ~20MB for VERNUX + offline command library |
 | Internet | Only for install and `vernux update` — runs 100% offline after |
 
 ---
 
 ## Project Status
+
+VERNUX is **in active development** on the `v0.9.x` Pure Data Engine series leading up to `v1.0.0`:
 
 | Phase | Name | Status |
 |---|---|---|
@@ -236,8 +265,8 @@ On low-RAM devices, VERNUX warns before installing heavy packages and suggests l
 | 5 | Polish & Release | ✅ Complete |
 | 6 | Library Enrichment | ✅ Complete (v0.7.x) |
 | 7 | Unified AI Backend | ♻️ Retired in v0.9.0 |
-| **8** | **Pure Data Engine** | **✅ Complete (v0.9.0)** |
-| 9 | Community | 🔄 Planned |
+| **8** | **Pure Data Engine** | **🚧 Active Development (`v0.9.1`)** |
+| 9 | Community & v1.0.0 | 🔄 Planned |
 
 ---
 

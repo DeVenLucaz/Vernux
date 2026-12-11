@@ -1,12 +1,13 @@
 # =============================================================================
 # modules/device.py — Device Profiler & Compatibility Checker
-# Version: 0.1.0 | Phase 0 — Foundation
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 
+import json
 import os
 import shutil
 import subprocess
-import json
+import sys
 
 DEVICE_FILE = os.path.expanduser("~/.vernux/device.json")
 
@@ -46,9 +47,24 @@ def _read_file(path: str) -> str:
 # Individual detectors
 # ---------------------------------------------------------------------------
 
+def detect_environment() -> str:
+    """
+    Detect runtime environment: 'termux', 'macos', 'wsl', or 'linux'.
+    """
+    prefix = os.environ.get("PREFIX", "")
+    if os.environ.get("TERMUX_VERSION") or "com.termux" in prefix or os.path.isdir("/data/data/com.termux"):
+        return "termux"
+    if sys.platform == "darwin":
+        return "macos"
+    proc_ver = _read_file("/proc/version").lower()
+    if "microsoft" in proc_ver or "wsl" in proc_ver:
+        return "wsl"
+    return "linux"
+
+
 def get_ram() -> dict:
     """
-    Read /proc/meminfo and return total + available RAM in MB and GB.
+    Read /proc/meminfo (or sysctl hw.memsize on macOS) and return RAM in MB/GB.
     Returns: {total_mb, available_mb, total_gb, available_gb}
     """
     raw = _read_file("/proc/meminfo")
@@ -64,15 +80,25 @@ def get_ram() -> dict:
             result["available_mb"] = kb // 1024
             result["available_gb"] = round(kb / 1024 / 1024, 2)
 
+    if result["total_mb"] == 0 and sys.platform == "darwin":
+        mem_bytes = _run("sysctl -n hw.memsize")
+        if mem_bytes.isdigit():
+            mb = int(mem_bytes) // (1024 * 1024)
+            result["total_mb"] = mb
+            result["total_gb"] = round(mb / 1024, 2)
+            result["available_mb"] = mb // 2
+            result["available_gb"] = round(result["available_mb"] / 1024, 2)
+
     return result
 
 
 def get_cpu() -> dict:
     """
-    Read /proc/cpuinfo. Returns model name, core count, architecture.
+    Read CPU info with portable fallbacks across Android, Linux, and macOS.
+    Returns: {model, cores, arch}
     """
     raw    = _read_file("/proc/cpuinfo")
-    arch   = _run("uname -m")
+    arch   = _run("uname -m") or os.uname().machine
     cores  = 0
     model  = "Unknown"
 
@@ -84,12 +110,17 @@ def get_cpu() -> dict:
             if len(parts) == 2 and parts[1].strip():
                 model = parts[1].strip()
 
+    if cores == 0:
+        cores = os.cpu_count() or 0
+    if model == "Unknown" and sys.platform == "darwin":
+        model = _run("sysctl -n machdep.cpu.brand_string") or "Apple Silicon / macOS"
+
     return {"model": model, "cores": cores, "arch": arch}
 
 
 def get_storage() -> dict:
     """
-    Returns internal (Termux home) and sdcard storage info in GB.
+    Returns home/internal and shared/sdcard storage info in GB.
     """
     home = os.path.expanduser("~")
     result = {"internal_free_gb": 0.0, "internal_total_gb": 0.0,
@@ -102,14 +133,15 @@ def get_storage() -> dict:
     except Exception:
         pass
 
-    sdcard = "/sdcard"
-    if os.path.exists(sdcard):
-        try:
-            stat = shutil.disk_usage(sdcard)
-            result["sdcard_free_gb"]  = round(stat.free / 1e9, 2)
-            result["sdcard_available"] = True
-        except Exception:
-            result["sdcard_available"] = False
+    for candidate in ("/sdcard", os.path.expanduser("~/storage/shared")):
+        if os.path.exists(candidate):
+            try:
+                stat = shutil.disk_usage(candidate)
+                result["sdcard_free_gb"] = round(stat.free / 1e9, 2)
+                result["sdcard_available"] = True
+                break
+            except Exception:
+                result["sdcard_available"] = False
 
     return result
 
@@ -171,7 +203,9 @@ def build_profile() -> dict:
     tier    = classify_tier(ram["total_gb"])
     has_api = check_termux_api()
 
+    platform_name = detect_environment()
     profile = {
+        "platform":      platform_name,
         "ram":           ram,
         "cpu":           cpu,
         "storage":       storage,

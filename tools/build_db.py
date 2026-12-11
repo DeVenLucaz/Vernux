@@ -704,7 +704,7 @@ def _merge_by_key(existing: list[dict], seeds: list[dict], key: str) -> list[dic
 
 def main():
     reset_seeds = "--reset-seeds" in sys.argv
-    print("\n🔧 VERNUX Data Build Pipeline — v0.9.0")
+    print("\n🔧 VERNUX Data Build Pipeline — v0.9.1")
     print("=" * 50)
 
     stats = {"processed": 0, "skipped": 0, "errors": 0}

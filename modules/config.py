@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/config.py — User Configuration Manager
-# Version: 0.9.0 | Phase 8 — Pure Data Engine
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json
@@ -17,7 +17,7 @@ DEFAULTS = {
     "first_run":    True,
     "ssh_key_done": False,
     "lang":         "en",
-    "version":      "0.9.0",
+    "version":      "0.9.1",
 }
 
 

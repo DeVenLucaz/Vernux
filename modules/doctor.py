@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/doctor.py — Full Health Checker
-# Version: 0.9.0 | Phase 8 — Pure Data Engine
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json
@@ -9,6 +9,9 @@ import re
 import shutil
 import subprocess
 import sys
+
+from modules.device import detect_environment, get_ram
+from modules.packages import adapt_pkg_command, is_installed as pkg_is_installed
 
 CONFIG_DIR   = os.path.expanduser("~/.vernux")
 INSTALL_DIR  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,7 +40,7 @@ def check_python_version() -> dict:
     s = f"{v.major}.{v.minor}.{v.micro}"
     if v >= (3, 8):
         return _chk("Python version", "ok", s)
-    return _chk("Python version", "fail", f"{s} — need 3.8+", "pkg install python3")
+    return _chk("Python version", "fail", f"{s} — need 3.8+", adapt_pkg_command("pkg install python3 -y"))
 
 
 def check_python_deps() -> dict:
@@ -58,13 +61,19 @@ def check_python_deps() -> dict:
 # ── Storage ───────────────────────────────────────────────────────────────────
 
 def check_storage_permission() -> dict:
-    sdcard = "/sdcard"
-    if os.path.exists(sdcard) and os.access(sdcard, os.R_OK):
-        # Check write too
-        if os.access(sdcard, os.W_OK):
-            return _chk("Storage permission", "ok", "/sdcard readable + writable")
-        return _chk("Storage permission", "warn", "/sdcard readable but not writable",
-                    "Run: termux-setup-storage")
+    env = detect_environment()
+    if env != "termux":
+        home = os.path.expanduser("~")
+        if os.access(home, os.W_OK):
+            return _chk("Storage permission", "ok", f"{env} home folder writable")
+        return _chk("Storage permission", "warn", f"{home} not writable")
+
+    for sdcard in ("/sdcard", os.path.expanduser("~/storage/shared")):
+        if os.path.exists(sdcard) and os.access(sdcard, os.R_OK):
+            if os.access(sdcard, os.W_OK):
+                return _chk("Storage permission", "ok", f"{sdcard} readable + writable")
+            return _chk("Storage permission", "warn", f"{sdcard} readable but not writable",
+                        "Run: termux-setup-storage")
     return _chk("Storage permission", "warn", "/sdcard not accessible",
                 "Run: termux-setup-storage  (then Allow the popup)")
 
@@ -74,56 +83,54 @@ def check_storage_space() -> dict:
         usage   = shutil.disk_usage(os.path.expanduser("~"))
         free_gb = usage.free / 1e9
         used_pct = int(usage.used / usage.total * 100)
+        clean_fix = adapt_pkg_command("pkg autoclean")
         if free_gb < 0.2:
             return _chk("Storage space", "fail",
                         f"{free_gb:.2f}GB free ({used_pct}% used) — critically low",
-                        "Free space: pkg autoclean && rm unneeded files")
+                        f"Free space: {clean_fix} && rm unneeded files")
         if free_gb < 1.0:
             return _chk("Storage space", "warn",
                         f"{free_gb:.1f}GB free ({used_pct}% used)",
-                        "Consider: pkg autoclean to free cached packages")
+                        f"Consider: {clean_fix} to free cached packages")
         return _chk("Storage space", "ok", f"{free_gb:.1f}GB free ({used_pct}% used)")
     except Exception:
         return _chk("Storage space", "warn", "Could not check")
 
 
 def check_sdcard_storage() -> dict:
-    sdcard = "/sdcard"
-    if not os.path.exists(sdcard):
-        return _chk("SD card / internal", "warn", "Not mounted",
-                    "Run: termux-setup-storage")
-    try:
-        usage = shutil.disk_usage(sdcard)
-        free_gb = usage.free / 1e9
-        if free_gb < 0.5:
-            return _chk("SD card / internal", "warn", f"{free_gb:.1f}GB free — low")
-        return _chk("SD card / internal", "ok", f"{free_gb:.1f}GB free")
-    except Exception:
-        return _chk("SD card / internal", "warn", "Could not read SD card usage")
+    env = detect_environment()
+    if env != "termux":
+        return _chk("SD card / internal", "ok", f"Not Android ({env}) — using home storage")
+
+    for sdcard in ("/sdcard", os.path.expanduser("~/storage/shared")):
+        if os.path.exists(sdcard):
+            try:
+                usage = shutil.disk_usage(sdcard)
+                free_gb = usage.free / 1e9
+                if free_gb < 0.5:
+                    return _chk("SD card / internal", "warn", f"{free_gb:.1f}GB free — low")
+                return _chk("SD card / internal", "ok", f"{free_gb:.1f}GB free ({sdcard})")
+            except Exception:
+                return _chk("SD card / internal", "warn", "Could not read SD card usage")
+    return _chk("SD card / internal", "warn", "Not mounted", "Run: termux-setup-storage")
 
 
 # ── RAM ───────────────────────────────────────────────────────────────────────
 
 def check_ram() -> dict:
-    try:
-        with open("/proc/meminfo") as f:
-            lines = f.readlines()
-        total_kb = avail_kb = 0
-        for l in lines:
-            if l.startswith("MemTotal:"):
-                total_kb = int(l.split()[1])
-            elif l.startswith("MemAvailable:"):
-                avail_kb = int(l.split()[1])
-        total_gb = total_kb / 1024 / 1024
-        avail_gb = avail_kb / 1024 / 1024
-        used_pct = int((total_kb - avail_kb) / total_kb * 100) if total_kb else 0
-        if avail_gb < 0.2:
-            return _chk("RAM available", "warn",
-                        f"{avail_gb:.2f}GB free of {total_gb:.1f}GB ({used_pct}% used) — low")
-        return _chk("RAM available", "ok",
-                    f"{avail_gb:.2f}GB free of {total_gb:.1f}GB ({used_pct}% used)")
-    except Exception:
-        return _chk("RAM available", "warn", "Could not read /proc/meminfo")
+    ram = get_ram()
+    total_gb = ram.get("total_gb", 0.0)
+    avail_gb = ram.get("available_gb", 0.0)
+    total_mb = ram.get("total_mb", 0)
+    avail_mb = ram.get("available_mb", 0)
+    if total_mb <= 0:
+        return _chk("RAM available", "warn", "Could not read system RAM")
+    used_pct = int((total_mb - avail_mb) / total_mb * 100) if total_mb else 0
+    if avail_gb < 0.2:
+        return _chk("RAM available", "warn",
+                    f"{avail_gb:.2f}GB free of {total_gb:.1f}GB ({used_pct}% used) — low")
+    return _chk("RAM available", "ok",
+                f"{avail_gb:.2f}GB free of {total_gb:.1f}GB ({used_pct}% used)")
 
 
 # ── Network ───────────────────────────────────────────────────────────────────
@@ -148,13 +155,14 @@ def check_package(pkg: str, display: str = None) -> dict:
         version_out, _ = _run([pkg, "--version"])
         ver = version_out.splitlines()[0][:40] if version_out else "installed"
         return _chk(name, "ok", ver)
-    out2, code2 = _run(["dpkg", "-l", pkg])
-    if code2 == 0 and any(line.startswith("ii") for line in out2.splitlines()):
+    if pkg_is_installed(pkg):
         return _chk(name, "ok", "installed")
-    return _chk(name, "warn", "Not installed", f"pkg install {pkg}")
+    return _chk(name, "warn", "Not installed", adapt_pkg_command(f"pkg install {pkg} -y"))
 
 
 def check_termux_api() -> dict:
+    if detect_environment() != "termux":
+        return _chk("termux-api", "ok", "Optional (Android/Termux only)")
     if shutil.which("termux-battery-status"):
         return _chk("termux-api", "ok", "Installed")
     return _chk("termux-api", "warn", "Not installed",
@@ -254,6 +262,8 @@ def check_vernux_config() -> dict:
 # ── Android / Brand quirks ────────────────────────────────────────────────────
 
 def check_brand_quirks() -> dict:
+    if detect_environment() != "termux":
+        return _chk("Brand quirks", "ok", "Desktop/Linux environment — no Android OEM restrictions")
     brand_out, _ = _run(["getprop", "ro.product.brand"])
     brand = brand_out.lower().strip()
     if not brand or brand == "unknown":
@@ -274,7 +284,9 @@ def check_brand_quirks() -> dict:
 
 
 def check_battery_optimization() -> dict:
-    """Heuristic: check if termux-wake-lock works (needs termux-api)."""
+    """Heuristic: check if termux-wake-lock works (needs termux-api on Android)."""
+    if detect_environment() != "termux":
+        return _chk("Wake lock available", "ok", "Not required outside Android")
     if not shutil.which("termux-battery-status"):
         return _chk("Wake lock available", "warn",
                     "termux-api not installed — can't check",

@@ -28,7 +28,8 @@ and telling you if something goes wrong.
 
 Recipes are **stateful** — they know what completed and what didn't.
 
-- VERNUX checks prerequisites at each step and installs missing tools automatically
+- VERNUX checks prerequisites at each step and installs missing tools automatically (adapting `pkg` to `apt-get`, `dnf`, `pacman`, `apk`, or `brew` on non-Termux systems)
+- Network steps prefer `ifconfig` (for unrooted Android) with `ip addr show` fallback
 - Parameters are collected interactively only when needed (e.g. your GitHub username)
 - Risky steps (git push, chmod) pause for confirmation
 - If a step fails, VERNUX shows a checkpoint — what completed, what didn't
@@ -101,8 +102,7 @@ Before submitting a PR:
 ## File Location
 
 Community recipes go in `data/recipes.json` under the `recipes` array.
-Built-in recipes ship with VERNUX. Community recipes can be added via
-`vernux update` once the community pipeline is live in Phase 6.
+Built-in recipes ship with VERNUX. Submit additions to `data/recipes.json` via Pull Request (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ---
 

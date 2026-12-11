@@ -23,7 +23,7 @@ ERROR_MAP = [
     (r"Too many levels of symbolic links",   "There's a broken shortcut (symlink) in that path."),
 
     # Command errors
-    (r"command not found",                   "That tool isn't installed. Try installing it with pkg install."),
+    (r"command not found",                   "That tool isn't installed yet. Install it first or check the command name."),
     (r"not found",                           "Command not found. It may not be installed."),
     (r"Syntax error",                        "There's a syntax error in the command."),
     (r"bad interpreter",                     "The script has a bad shebang line or wrong interpreter."),
@@ -37,9 +37,9 @@ ERROR_MAP = [
     (r"wget: unable to resolve",             "Couldn't find that address. Check the URL and your internet."),
 
     # Package manager errors
-    (r"Unable to locate package",            "That package doesn't exist in Termux. Check the exact package name."),
-    (r"E: Package .* has no installation candidate", "That package isn't available. Try pkg search to find the right name."),
-    (r"dpkg: error",                         "Package install failed. Try running: pkg update, then retry."),
+    (r"Unable to locate package",            "That package wasn't found in your package repository. Check the exact package name."),
+    (r"E: Package .* has no installation candidate", "That package isn't available yet. Try searching for the right package name."),
+    (r"dpkg: error",                         "Package install failed. Refresh your package list and retry."),
     (r"Segmentation fault",                  "The program crashed unexpectedly. Try reinstalling it."),
 
     # Git errors

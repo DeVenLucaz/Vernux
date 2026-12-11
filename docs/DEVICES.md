@@ -67,7 +67,7 @@ Generally well-behaved. Disable battery optimization if long tasks get killed.
 ## [Brand Model] (e.g. Xiaomi Redmi Note 12)
 - Android version: 13
 - Termux version: 0.118.x (from F-Droid)
-- VERNUX version: v0.6.0
+- VERNUX version: v0.9.1
 
 ### Issue
 Describe what breaks or behaves unexpectedly.
@@ -91,11 +91,14 @@ Any additional context.
 
 ---
 
-## Termux Versions
+## Termux Versions & Cross-Device Support
 
-VERNUX is tested on Termux 0.118.x and above from F-Droid.
+VERNUX is tested on **Termux 0.118.x+ (F-Droid)** on Android and also supports **Linux (`apt`, `dnf`, `pacman`, `apk`), `proot-distro`, WSL, and macOS (`brew`)**:
 
-If you're on the Play Store version, features will be broken. Install from F-Droid:  
+- **Termux without `ifconfig` / `/sdcard`:** automatically falls back to `ip addr show`, `~/storage/downloads`, and active `$PREFIX`.
+- **Linux / macOS / WSL:** automatically adapts `pkg` commands to the host package manager, adapts `/sdcard/Download` backups/copies to `~/Downloads`, and runs `vernux doctor` without Android-only false warnings.
+
+If you're on the Google Play Store version of Termux, features may be broken. Install from F-Droid:
 https://f-droid.org/en/packages/com.termux/
 
 ---

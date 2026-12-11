@@ -1,6 +1,6 @@
 # =============================================================================
 # vernux.py — VERNUX Entry Point & CLI
-# Version: 0.9.0 | Phase 8 — Pure Data Engine
+# Version: 0.9.1 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import sys
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from modules                import VERSION, PHASE_NAME
 from modules.config         import load_config, save_config, get as config_get, set_value
-from modules.device         import load_profile, build_profile
+from modules.device         import load_profile, build_profile, detect_environment
 from modules.matcher        import match, load_patterns, extract_params
 from modules.safety         import (
     classify, requires_confirmation, requires_explicit_yes,
@@ -25,7 +25,7 @@ from modules.executor       import run, run_interactive, resolve_new_cwd, fill_p
 from modules.mode           import get_mode, get_description, format_pre_run, format_result, _build_command_parts
 from modules.doctor         import run_all_checks, run_quick_checks
 from modules.explainer      import explain, search_commands, library_available, library_size, list_categories, lookup as lib_lookup
-from modules.packages       import resolve_name, get_install_advice, format_install_advice, is_installed as pkg_is_installed
+from modules.packages       import resolve_name, get_install_advice, format_install_advice, is_installed as pkg_is_installed, adapt_pkg_command
 from modules.reality_bridge import explain_scenario
 from modules.context        import get_session
 from modules.recipes        import match_recipe, suggest_recipes, run_recipe, load_recipes
@@ -183,6 +183,7 @@ def handle_explain(args_str: str, mode: str, session=None) -> bool:
         real_cmd, _, _ = _prepare_pattern_command(cmd, pat, pat_res.get("params", {}), active_sess.get_cwd())
         if not real_cmd:
             real_cmd = pat.get("command", "")
+        real_cmd = adapt_pkg_command(real_cmd)
         desc = get_description(pat, mode)
         print(f"\n  {ui.BOLD}📖  HOW VERNUX DOES '{cmd.upper()}'{ui.RESET}")
         if desc:
@@ -456,6 +457,38 @@ def _prompt_missing_params(pattern: dict, params: dict) -> dict | None:
     return updated
 
 
+def _resolve_device_storage_paths(command: str) -> str:
+    """Adapt Termux storage/backup paths cleanly across Android builds and desktop OSes."""
+    if "/sdcard" not in command and "/data/data/com.termux/files" not in command:
+        return command
+    env = detect_environment()
+    home = os.path.expanduser("~")
+    if "/data/data/com.termux/files" in command:
+        prefix = os.environ.get("PREFIX", "")
+        if env == "termux" and prefix and os.path.isdir(prefix):
+            command = command.replace("/data/data/com.termux/files", os.path.dirname(prefix.rstrip("/")))
+        elif env != "termux":
+            command = command.replace("-C /data/data/com.termux/files ./home ./usr", f"-C {shlex.quote(home)} .")
+
+    if env == "termux":
+        if "/sdcard/Download" in command and not os.path.isdir("/sdcard/Download") and os.path.isdir(os.path.join(home, "storage", "downloads")):
+            command = command.replace("/sdcard/Download", os.path.join(home, "storage", "downloads"))
+        elif "/sdcard/DCIM" in command and not os.path.isdir("/sdcard/DCIM") and os.path.isdir(os.path.join(home, "storage", "dcim")):
+            command = command.replace("/sdcard/DCIM", os.path.join(home, "storage", "dcim"))
+        elif command.strip() == "cd /sdcard" and not os.path.isdir("/sdcard") and os.path.isdir(os.path.join(home, "storage", "shared")):
+            command = f"cd {shlex.quote(os.path.join(home, 'storage', 'shared'))}"
+    else:
+        dl = os.path.join(home, "Downloads")
+        pics = os.path.join(home, "Pictures")
+        if "/sdcard/Download" in command and not os.path.isdir("/sdcard/Download") and os.path.isdir(dl):
+            command = command.replace("/sdcard/Download", dl)
+        if "/sdcard/DCIM" in command and not os.path.isdir("/sdcard/DCIM") and os.path.isdir(pics):
+            command = command.replace("/sdcard/DCIM", pics)
+        if command.strip() == "cd /sdcard" and not os.path.isdir("/sdcard"):
+            command = f"cd {shlex.quote(home)}"
+    return command
+
+
 def _prepare_pattern_command(user_input: str, pattern: dict,
                              params: dict, cwd: str) -> tuple[str, dict, str | None]:
     """
@@ -525,7 +558,11 @@ def _prepare_pattern_command(user_input: str, pattern: dict,
         if not shutil.which("ifconfig") and shutil.which("ip"):
             raw_cmd = raw_cmd.replace("ifconfig", "ip addr show", 1)
 
-    return fill_params(raw_cmd, safe_params), updated, None
+    if raw_cmd == "free -h" and not shutil.which("free") and shutil.which("vm_stat"):
+        raw_cmd = "vm_stat"
+
+    final_cmd = _resolve_device_storage_paths(fill_params(raw_cmd, safe_params))
+    return final_cmd, updated, None
 
 
 _REQUIRE_BINARY_MAP = {
@@ -549,7 +586,7 @@ def _check_pattern_requires(pattern: dict, mode: str) -> bool:
             continue
         print(f"\n  {ui.YELLOW}⚠  This requires '{req}', which isn't installed yet.{ui.RESET}")
         if sys.stdin.isatty() and ui.confirm(f"Install '{req}' now?"):
-            code = run_interactive(f"pkg install {shlex.quote(req)} -y")
+            code = run_interactive(adapt_pkg_command(f"pkg install {shlex.quote(req)} -y"))
             if code == 0:
                 ui.print_success(f"Installed '{req}'.", mode)
                 continue
@@ -578,6 +615,7 @@ def _execute_matched_pattern(pattern: dict, params: dict, user_input: str,
         command, should_continue = _apply_package_intelligence(user_input, command, resolved_params, mode)
         if not should_continue:
             return
+    command = adapt_pkg_command(command)
     if not _check_pattern_requires(pattern, mode):
         return
     safety = classify(command, session.to_safety_context())

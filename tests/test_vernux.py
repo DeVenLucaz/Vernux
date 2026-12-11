@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 import vernux
 from modules import PHASE, PHASE_NAME, VERSION, VERSION_INFO
-from modules import config, context, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, theme, ui, updater
+from modules import config, context, device, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, theme, ui, updater
 from tools import build_db
 
 
@@ -28,8 +28,8 @@ class PureDataBaselineTests(unittest.TestCase):
     def test_no_ai_files_or_runtime_references(self):
         self.assertFalse((ROOT / "modules" / "interpreter.py").exists())
         self.assertFalse((ROOT / "models.json").exists())
-        self.assertEqual(VERSION, "0.9.0")
-        self.assertEqual(VERSION_INFO, (0, 9, 0))
+        self.assertEqual(VERSION, "0.9.1")
+        self.assertEqual(VERSION_INFO, (0, 9, 1))
         self.assertEqual(PHASE, 8)
         self.assertEqual(PHASE_NAME, "PURE DATA ENGINE")
 
@@ -251,6 +251,7 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
     def test_process_match_remaps_package_and_uses_correct_confirm_args(self):
         fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
         with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(packages, "detect_pkg_manager", return_value="pkg"), \
              mock.patch.object(packages, "is_installed", return_value=False), \
              mock.patch.object(vernux.ui, "confirm", return_value=True) as mock_confirm, \
              mock.patch.object(vernux, "run", return_value={
@@ -286,7 +287,8 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
 
     def test_updater_version_and_ref_pinning(self):
         self.assertTrue(updater.compare_versions("0.8.0", "0.9.0"))
-        self.assertFalse(updater.compare_versions("0.9.0", "0.9.0"))
+        self.assertTrue(updater.compare_versions("0.9.0", "0.9.1"))
+        self.assertFalse(updater.compare_versions("0.9.1", "0.9.1"))
         self.assertEqual(updater._resolve_raw_base("v0.9.0"), "https://raw.githubusercontent.com/DeVenLucaz/Vernux/v0.9.0")
         self.assertEqual(updater._resolve_raw_base(""), "https://raw.githubusercontent.com/DeVenLucaz/Vernux/main")
 
@@ -408,7 +410,9 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
             os.chdir(orig_cwd)
 
     def test_folder_copy_to_phone_and_storage_ui_formatting(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(vernux, "detect_environment", return_value="termux"), \
+             mock.patch.object(os.path, "isdir", side_effect=lambda p: p == "/sdcard/Download" or str(p).startswith(tmp)):
             llamdrop_dir = Path(tmp) / "llamdrop"
             llamdrop_dir.mkdir()
             backup_dir = Path(tmp) / "backup"
@@ -780,6 +784,80 @@ class AuditAndNoobLearningTests(unittest.TestCase):
         self.assertEqual([c.args for c in mock_set.call_args_list], [("mode", "learner"), ("mode", "noob")])
         self.assertIn("LEARNER", buf_repl.getvalue())
         self.assertIn("Simple English mode active", buf_repl.getvalue())
+
+    def test_cross_device_environment_packages_doctor_and_storage(self):
+        # 1. Environment detection across Termux, macOS, WSL, and standard Linux
+        with mock.patch.dict(os.environ, {"PREFIX": "/data/data/com.termux/files/usr", "TERMUX_VERSION": "0.118.1"}):
+            self.assertEqual(device.detect_environment(), "termux")
+        with mock.patch.dict(os.environ, {"PREFIX": "/usr/local"}, clear=False), \
+             mock.patch.object(os.path, "isdir", return_value=False), \
+             mock.patch.object(device.sys, "platform", "darwin"):
+            env_vars = {k: v for k, v in os.environ.items() if k != "TERMUX_VERSION"}
+            with mock.patch.dict(os.environ, env_vars, clear=True):
+                self.assertEqual(device.detect_environment(), "macos")
+        with mock.patch.object(os.path, "isdir", return_value=False), \
+             mock.patch.object(device.sys, "platform", "linux"), \
+             mock.patch.object(device, "_read_file", return_value="Linux version microsoft-standard-WSL2"):
+            env_vars = {k: v for k, v in os.environ.items() if k not in ("TERMUX_VERSION", "PREFIX")}
+            with mock.patch.dict(os.environ, env_vars, clear=True):
+                self.assertEqual(device.detect_environment(), "wsl")
+
+        # 2. Package manager adaptation across Termux, Debian/Ubuntu, Fedora, Arch, Alpine, macOS
+        with mock.patch.object(packages, "detect_environment", return_value="linux"), \
+             mock.patch.object(packages, "_sudo_prefix", return_value="sudo "):
+            self.assertEqual(packages.adapt_pkg_command("pkg install git -y", "apt"), "sudo apt-get install -y git")
+            self.assertEqual(packages.adapt_pkg_command("pkg update && pkg upgrade -y", "apt"), "sudo apt-get update && sudo apt-get upgrade -y")
+            self.assertEqual(packages.adapt_pkg_command("pkg install git -y", "dnf"), "sudo dnf install -y git")
+            self.assertEqual(packages.adapt_pkg_command("pkg install git -y", "pacman"), "sudo pacman -S --noconfirm git")
+            self.assertEqual(packages.adapt_pkg_command("pkg install git -y", "apk"), "sudo apk add git")
+            self.assertEqual(packages.adapt_pkg_command("pkg install git -y", "brew"), "brew install git")
+        self.assertEqual(packages.adapt_pkg_command("pkg install git -y", "pkg"), "pkg install git -y")
+
+        # Termux-only aliases shouldn't override apt/dnf native packages
+        self.assertEqual(packages.resolve_name("gcc", pkg_mgr="pkg"), ("clang", True))
+        self.assertEqual(packages.resolve_name("gcc", pkg_mgr="apt"), ("gcc", False))
+        self.assertEqual(packages.resolve_name("python", pkg_mgr="apt"), ("python3", True))
+
+        # 3. Doctor stays 20 checks on non-Android Linux without Android-only false warnings
+        with mock.patch.object(doctor, "detect_environment", return_value="linux"), \
+             mock.patch.object(doctor, "_run", return_value=("", 1)), \
+             mock.patch("shutil.which", return_value=None):
+            linux_checks = {c["name"]: c for c in doctor.run_all_checks()}
+        self.assertEqual(len(linux_checks), 20)
+        self.assertEqual(linux_checks["SD card / internal"]["status"], "ok")
+        self.assertEqual(linux_checks["Brand quirks"]["status"], "ok")
+        self.assertEqual(linux_checks["Wake lock available"]["status"], "ok")
+
+        # 4. Storage & backup paths adapt cleanly across custom Termux prefix & Linux ~/Downloads
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = os.path.join(tmp, "home")
+            fake_dl = os.path.join(fake_home, "Downloads")
+            fake_t_dl = os.path.join(fake_home, "storage", "downloads")
+            fake_prefix = os.path.join(tmp, "org.termux", "files", "usr")
+            os.makedirs(fake_dl)
+            os.makedirs(fake_t_dl)
+            os.makedirs(fake_prefix)
+
+            with mock.patch.object(vernux, "detect_environment", return_value="linux"), \
+                 mock.patch("os.path.expanduser", return_value=fake_home), \
+                 mock.patch("os.path.isdir", side_effect=lambda p: p == fake_dl):
+                linux_cp = vernux._resolve_device_storage_paths("cp -r demo /sdcard/Download/")
+                linux_bk = vernux._resolve_device_storage_paths(
+                    "tar -czf /sdcard/Download/b.tar.gz -C /data/data/com.termux/files ./home ./usr"
+                )
+            self.assertEqual(linux_cp, f"cp -r demo {fake_dl}/")
+            self.assertIn(fake_dl, linux_bk)
+            self.assertIn(f"-C {fake_home} .", linux_bk)
+
+            with mock.patch.object(vernux, "detect_environment", return_value="termux"), \
+                 mock.patch.dict(os.environ, {"PREFIX": fake_prefix}), \
+                 mock.patch("os.path.expanduser", return_value=fake_home), \
+                 mock.patch("os.path.isdir", side_effect=lambda p: p in (fake_t_dl, fake_prefix)):
+                termux_alt = vernux._resolve_device_storage_paths(
+                    "tar -czf /sdcard/Download/b.tar.gz -C /data/data/com.termux/files ./home ./usr"
+                )
+            self.assertIn(fake_t_dl, termux_alt)
+            self.assertIn(os.path.dirname(fake_prefix), termux_alt)
 
 
 if __name__ == "__main__":
