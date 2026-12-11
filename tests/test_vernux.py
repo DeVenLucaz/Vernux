@@ -170,10 +170,14 @@ class RecipesSafetyAndKnowledgeTests(unittest.TestCase):
         self.assertTrue(safety.requires_explicit_yes("skull"))
 
     def test_package_resolution(self):
-        self.assertEqual(packages.resolve_name("python"), ("python3", True))
-        self.assertEqual(packages.resolve_name("gcc"), ("clang", True))
-        self.assertEqual(packages.resolve_name("youtube-dl"), ("yt-dlp", True))
-        self.assertEqual(packages.resolve_name("code"), (None, False))
+        with mock.patch.object(packages, "detect_pkg_manager", return_value="pkg"):
+            self.assertEqual(packages.resolve_name("python"), ("python3", True))
+            self.assertEqual(packages.resolve_name("gcc"), ("clang", True))
+            self.assertEqual(packages.resolve_name("youtube-dl"), ("yt-dlp", True))
+            self.assertEqual(packages.resolve_name("code"), (None, False))
+        with mock.patch.object(packages, "detect_pkg_manager", return_value="apt"):
+            self.assertEqual(packages.resolve_name("python"), ("python3", True))
+            self.assertEqual(packages.resolve_name("gcc"), ("gcc", False))
 
     def test_reality_bridge_built_in_and_json(self):
         scen1 = reality_bridge.match_scenario("permission denied sdcard")
