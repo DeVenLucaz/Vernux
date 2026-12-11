@@ -101,17 +101,20 @@ Every pull request runs:
 ## Architecture Overview
 
 ```
-vernux.py               Entry point, REPL, CLI routing
+vernux.py               Thin entry point, REPL loop, CLI dispatch
 modules/
+  commands.py           Offline help, explain, library browser, theme/shell/stats/update
+  pattern_runner.py     Pattern prep, package advice, safety/confirm, execution
+  shell_router.py       Native shell passthrough, ELF/shebang checks, builtins
   config.py             User config (~/.vernux/config.json)
-  device.py             Device profiling (RAM, brand, tier)
-  matcher.py            NL → pattern matching engine
+  device.py             Device & platform profiling (RAM, brand, tier, OS)
+  matcher.py            Indexed NL → pattern matching engine
   safety.py             Context-aware risk classifier
   executor.py           Command runner + error translation
   mode.py               Noob/Learner/Pro output filtering
   ui.py                 ANSI terminal display
-  explainer.py          Offline command dictionary (60+ commands)
-  packages.py           Package name resolution + intelligence
+  explainer.py          Offline command dictionary (60+ curated + 747+ library cmds)
+  packages.py           Cross-device package name resolution + command adapter
   reality_bridge.py     Android/Termux gotcha scenarios
   recipes.py            Multi-step workflow engine
   notify.py             Long task notices + brand warnings

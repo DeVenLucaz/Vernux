@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 import vernux
 from modules import PHASE, PHASE_NAME, VERSION, VERSION_INFO
-from modules import config, context, device, doctor, executor, explainer, matcher, mode, packages, reality_bridge, recipes, safety, theme, ui, updater
+from modules import commands, config, context, device, doctor, executor, explainer, matcher, mode, packages, pattern_runner, reality_bridge, recipes, safety, shell_router, theme, ui, updater
 from tools import build_db
 
 
@@ -254,11 +254,11 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
 
     def test_process_match_remaps_package_and_uses_correct_confirm_args(self):
         fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
-        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+        with mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile), \
              mock.patch.object(packages, "detect_pkg_manager", return_value="pkg"), \
              mock.patch.object(packages, "is_installed", return_value=False), \
-             mock.patch.object(vernux.ui, "confirm", return_value=True) as mock_confirm, \
-             mock.patch.object(vernux, "run", return_value={
+             mock.patch.object(ui, "confirm", return_value=True) as mock_confirm, \
+             mock.patch.object(pattern_runner, "run", return_value={
                  "stdout": "", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
              }) as mock_run:
             buf = io.StringIO()
@@ -271,7 +271,7 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
 
     def test_process_match_question_answers_offline(self):
         fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
-        with mock.patch.object(vernux, "load_profile", return_value=fake_profile):
+        with mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile):
             buf = io.StringIO()
             with redirect_stdout(buf):
                 vernux.process_match("how to use grep", "learner")
@@ -280,9 +280,9 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
         self.assertNotIn("ai-setup", out)
 
         # Action-style questions like checking storage still resolve to commands
-        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
-             mock.patch.object(vernux.ui, "confirm", return_value=True), \
-             mock.patch.object(vernux, "run", return_value={
+        with mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile), \
+             mock.patch.object(ui, "confirm", return_value=True), \
+             mock.patch.object(pattern_runner, "run", return_value={
                  "stdout": "", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
              }) as mock_run:
             with redirect_stdout(io.StringIO()):
@@ -388,13 +388,13 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
         sess = context.SessionContext()
         orig_cwd = os.getcwd()
         try:
-            with mock.patch.object(vernux, "run_interactive") as mock_ri:
+            with mock.patch.object(shell_router, "run_interactive") as mock_ri:
                 with redirect_stdout(io.StringIO()):
                     code = vernux._execute_native_command("rm -rf /", "pro", sess)
                 self.assertEqual(code, 1)
                 mock_ri.assert_not_called()
 
-            with mock.patch.object(vernux, "run_interactive", return_value=0) as mock_ri:
+            with mock.patch.object(shell_router, "run_interactive", return_value=0) as mock_ri:
                 code = vernux._execute_native_command("echo hello", "noob", sess)
                 self.assertEqual(code, 0)
                 mock_ri.assert_called_once()
@@ -415,7 +415,7 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
 
     def test_folder_copy_to_phone_and_storage_ui_formatting(self):
         with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(vernux, "detect_environment", return_value="termux"), \
+             mock.patch.object(pattern_runner, "detect_environment", return_value="termux"), \
              mock.patch.object(os.path, "isdir", side_effect=lambda p: p == "/sdcard/Download" or str(p).startswith(tmp)):
             llamdrop_dir = Path(tmp) / "llamdrop"
             llamdrop_dir.mkdir()
@@ -598,9 +598,9 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
 
         # 5. 'what is my ip' runs show_ip_address while 'what is grep' explains grep
         fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
-        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+        with mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile), \
              mock.patch.object(vernux.shutil, "which", return_value="/usr/bin/ifconfig"), \
-             mock.patch.object(vernux, "run", return_value={
+             mock.patch.object(pattern_runner, "run", return_value={
                  "stdout": "        inet 192.168.1.5  netmask 255.255.255.0\n", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
              }) as mock_run:
             buf_ip = io.StringIO()
@@ -609,8 +609,8 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
             self.assertEqual(mock_run.call_args[0][0], "ifconfig | grep 'inet '")
             self.assertIn("192.168.1.5", buf_ip.getvalue())
 
-        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
-             mock.patch.object(vernux, "run") as mock_run_grep:
+        with mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile), \
+             mock.patch.object(pattern_runner, "run") as mock_run_grep:
             buf = io.StringIO()
             with redirect_stdout(buf):
                 vernux.process_match("what is grep", "noob")
@@ -618,10 +618,10 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
             self.assertIn("GREP", buf.getvalue())
 
         # 6. Interactive missing-param prompt fills '<folder_name>' when user enters 'demo'
-        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+        with mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile), \
              mock.patch("builtins.input", return_value="demo"), \
-             mock.patch.object(vernux.ui, "confirm", return_value=True), \
-             mock.patch.object(vernux, "run", return_value={
+             mock.patch.object(ui, "confirm", return_value=True), \
+             mock.patch.object(pattern_runner, "run", return_value={
                  "stdout": "", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
              }) as mock_run_mk:
             with redirect_stdout(io.StringIO()):
@@ -630,9 +630,9 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
 
         # 7. 'Did you mean?' stores candidates and '1' in REPL runs candidate #1
         sess = context.SessionContext()
-        with mock.patch.object(vernux, "get_session", return_value=sess), \
-             mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
-             mock.patch.object(vernux, "library_auto_suggest", return_value=False):
+        with mock.patch.object(pattern_runner, "get_session", return_value=sess), \
+             mock.patch.object(pattern_runner, "load_profile", return_value=fake_profile), \
+             mock.patch.object(pattern_runner, "library_auto_suggest", return_value=False):
             buf_dym = io.StringIO()
             with redirect_stdout(buf_dym):
                 vernux.process_match("clean junk", "noob")
@@ -708,8 +708,8 @@ class AuditAndNoobLearningTests(unittest.TestCase):
 
         pat_ports = {"id": "check_open_ports", "requires": ["iproute2"]}
         with mock.patch.object(vernux.shutil, "which", return_value=None), \
-             mock.patch.object(vernux, "pkg_is_installed", return_value=False), \
-             mock.patch.object(vernux.ui, "confirm", return_value=False):
+             mock.patch.object(pattern_runner, "pkg_is_installed", return_value=False), \
+             mock.patch.object(ui, "confirm", return_value=False):
             buf = io.StringIO()
             with redirect_stdout(buf):
                 ok = vernux._check_pattern_requires(pat_ports, "noob")
@@ -842,7 +842,7 @@ class AuditAndNoobLearningTests(unittest.TestCase):
             os.makedirs(fake_t_dl)
             os.makedirs(fake_prefix)
 
-            with mock.patch.object(vernux, "detect_environment", return_value="linux"), \
+            with mock.patch.object(pattern_runner, "detect_environment", return_value="linux"), \
                  mock.patch("os.path.expanduser", return_value=fake_home), \
                  mock.patch("os.path.isdir", side_effect=lambda p: p == fake_dl):
                 linux_cp = vernux._resolve_device_storage_paths("cp -r demo /sdcard/Download/")
@@ -853,7 +853,7 @@ class AuditAndNoobLearningTests(unittest.TestCase):
             self.assertIn(fake_dl, linux_bk)
             self.assertIn(f"-C {fake_home} .", linux_bk)
 
-            with mock.patch.object(vernux, "detect_environment", return_value="termux"), \
+            with mock.patch.object(pattern_runner, "detect_environment", return_value="termux"), \
                  mock.patch.dict(os.environ, {"PREFIX": fake_prefix}), \
                  mock.patch("os.path.expanduser", return_value=fake_home), \
                  mock.patch("os.path.isdir", side_effect=lambda p: p in (fake_t_dl, fake_prefix)):
