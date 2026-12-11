@@ -14,7 +14,7 @@ from modules.commands import library_auto_suggest, try_question_lookup
 from modules.context import get_session
 from modules.device import detect_environment, load_profile
 from modules.executor import fill_params, resolve_new_cwd, run, run_interactive
-from modules.matcher import match
+from modules.matcher import load_patterns, match
 from modules.mode import format_pre_run
 from modules.notify import build_pre_task_notice
 from modules.packages import (
@@ -369,6 +369,26 @@ def _execute_matched_pattern(pattern: dict, params: dict, user_input: str,
         ui.print_success("Done.", mode)
 
 
+def _prefer_directory_navigation(user_input: str, result: dict, cwd: str) -> dict:
+    """Route 'open <folder>' to change_directory rather than open_file_nano when target isn't an existing file."""
+    if not result.get("found") or result.get("pattern", {}).get("id") != "open_file_nano":
+        return result
+    low = user_input.strip().lower()
+    if re.search(r"\b(file|nano|edit)\b", low):
+        return result
+    parts = user_input.strip().split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "open":
+        return result
+    target = parts[1].strip().strip("'\"")
+    expanded = os.path.expanduser(target)
+    resolved = expanded if os.path.isabs(expanded) else os.path.normpath(os.path.join(cwd, expanded))
+    if not os.path.isfile(resolved):
+        cd_pat = next((p for p in load_patterns() if p.get("id") == "change_directory"), None)
+        if cd_pat:
+            return {**result, "pattern": cd_pat, "params": {"path": target}}
+    return result
+
+
 def process_match(user_input: str, mode: str) -> None:
     """Match plain-English input against Reality Bridge, Q&A, patterns, library, and recipes."""
     session = get_session()
@@ -393,7 +413,7 @@ def process_match(user_input: str, mode: str) -> None:
             ui.print_info(f"Cannot open '{alias_key}': '{_APP_LAUNCH_ALIASES[alias_key]}' was not found on PATH.")
             return
 
-    result = match(user_input)
+    result = _prefer_directory_navigation(user_input, match(user_input), session.get_cwd())
     if not result["found"]:
         if try_question_lookup(user_input, mode):
             return

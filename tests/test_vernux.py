@@ -863,6 +863,41 @@ class AuditAndNoobLearningTests(unittest.TestCase):
             self.assertIn(fake_t_dl, termux_alt)
             self.assertIn(os.path.dirname(fake_prefix), termux_alt)
 
+    def test_live_pty_regressions_open_dir_ram_makefile_and_recipe_branching(self):
+        # 1. 'open <dir>' disambiguates to cd {path} instead of nano {filename}
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "llamdrop"))
+            raw_match = matcher.match("open llamdrop")
+            resolved = pattern_runner._prefer_directory_navigation("open llamdrop", raw_match, tmp)
+            self.assertEqual(resolved["pattern"]["id"], "change_directory")
+            self.assertEqual(resolved["params"].get("path"), "llamdrop")
+
+        # 2. free -h human units ('7.4Gi', '3.9Gi') translate cleanly without ValueError
+        free_h_out = "               total        used        free\nMem:           7.4Gi       3.9Gi       192Mi\n"
+        ram_msg = ui._translate_stdout_noob(free_h_out, "free -h")
+        self.assertIn("3.9GB", ram_msg)
+        self.assertIn("7.4GB", ram_msg)
+
+        # 3. 'make file check.txt' and 'create file check.txt' resolve to make_file (touch)
+        for q in ("make file check.txt", "create file check.txt"):
+            res = matcher.match(q)
+            self.assertTrue(res["found"], f"Expected match for {q!r}")
+            self.assertEqual(res["pattern"]["id"], "make_file")
+            self.assertEqual(res["params"].get("filename"), "check.txt")
+
+        # 4. Conditional checker steps control downstream step without skipping themselves
+        checker_empty = {"id": "check_cfg", "conditional": True, "if_empty_run": "cfg_setup"}
+        checker_contains = {"id": "check_key", "conditional": True, "if_output_contains": "no_key", "then_run": "make_key"}
+        self.assertFalse(recipes._should_skip_step(checker_empty, "prev_non_empty", {}))
+        self.assertFalse(recipes._should_skip_step(checker_contains, "unrelated_prev", {}))
+        self.assertTrue(recipes._should_skip_step({"id": "cfg_setup"}, "", {}, skip_ids={"cfg_setup"}))
+
+        # 5. push_project_to_github creates ~/.ssh cleanly before ssh-keygen and avoids user.name exit 1 fail
+        all_recs = {r["id"]: r for r in recipes.load_recipes(force_reload=True)}
+        gh_steps = {s["id"]: s for s in all_recs["push_project_to_github"]["steps"]}
+        self.assertIn("|| true", gh_steps["check_git_config"]["command"])
+        self.assertIn("mkdir -p ~/.ssh", gh_steps["ssh_keygen_step"]["command"])
+
 
 if __name__ == "__main__":
     unittest.main()

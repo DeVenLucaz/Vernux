@@ -29,7 +29,7 @@
         {
           "id": "check_git_config",
           "title": "Check git identity",
-          "command": "git config --global user.name",
+          "command": "git config --global user.name || true",
           "description_noob": "Checking if git knows your name — it needs this before saving your work.",
           "description_learner": "Verifying git user.name and user.email are configured.",
           "description_pro": "git config check",
@@ -98,7 +98,7 @@
         {
           "id": "ssh_keygen_step",
           "title": "Generate SSH key",
-          "command": "ssh-keygen -t ed25519 -C \"{email}\" -f ~/.ssh/id_ed25519 -N ''",
+          "command": "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -t ed25519 -C \"{email}\" -f ~/.ssh/id_ed25519 -N ''",
           "description_noob": "Creating a secure key so GitHub can identify you without a password.",
           "description_learner": "Generating ed25519 SSH key pair. -N '' = no passphrase for automation.",
           "description_pro": "ssh-keygen -t ed25519 -N ''",

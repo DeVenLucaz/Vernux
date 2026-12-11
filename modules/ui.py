@@ -202,15 +202,24 @@ def _translate_stdout_noob(stdout: str, command: str) -> str:
                 return f"  Storage: {used_pct} used. About {avail_str} free."
         return "  " + "\n  ".join(lines[:3])
 
-    # free output (RAM)
+    # free output (RAM — supports both raw KB and 'free -h' human units like 7.4Gi)
     if cmd == "free":
+        def _fmt_mem(tok: str) -> str:
+            if tok.isdigit():
+                mb = int(tok) // 1024
+                return f"{mb / 1024:.1f}GB" if mb >= 1024 else f"{mb}MB"
+            for suf, rep in (("Gi", "GB"), ("Mi", "MB"), ("Ki", "KB"), ("Ti", "TB")):
+                if tok.endswith(suf):
+                    return tok[:-2] + rep
+            if tok[-1:] in ("G", "M", "K", "T"):
+                return tok + "B"
+            return tok
+
         for line in lines:
             if line.lower().startswith("mem"):
                 parts = line.split()
                 if len(parts) >= 3:
-                    total = int(parts[1]) // 1024
-                    used  = int(parts[2]) // 1024
-                    return f"  RAM: {used}MB used out of {total}MB total."
+                    return f"  RAM: {_fmt_mem(parts[2])} used out of {_fmt_mem(parts[1])} total."
         return "  " + "\n  ".join(lines[:2])
 
     # ping output

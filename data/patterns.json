@@ -222,6 +222,31 @@
       "source_credit": "vernux"
     },
     {
+      "id": "make_file",
+      "triggers": [
+        "make file",
+        "create file",
+        "new file",
+        "make a file",
+        "create a file",
+        "make a new file",
+        "make file {filename}",
+        "create file {filename}",
+        "touch file"
+      ],
+      "command": "touch {filename}",
+      "description_noob": "I'll create an empty file with that name.",
+      "description_learner": "touch creates a new empty file (or updates the modified timestamp if it already exists).",
+      "description_pro": "touch {filename}",
+      "example": "touch notes.txt",
+      "safety": "green",
+      "reversible": true,
+      "undo": "rm {filename}",
+      "requires": [],
+      "category": "files",
+      "source_credit": "vernux"
+    },
+    {
       "id": "delete_file",
       "triggers": [
         "delete file",

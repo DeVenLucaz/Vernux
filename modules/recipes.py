@@ -298,11 +298,19 @@ def _run_step(step: dict, params: dict, mode: str,
 # Conditional step logic
 # ---------------------------------------------------------------------------
 
-def _should_skip_step(step: dict, prev_output: str, session_params: dict) -> bool:
+def _should_skip_step(step: dict, prev_output: str, session_params: dict,
+                      skip_ids: set[str] | None = None) -> bool:
     """
     Evaluate conditional logic for a step.
     Returns True if this step should be skipped.
     """
+    if skip_ids and step.get("id") in skip_ids:
+        return True
+
+    # Checker steps evaluate conditions for a downstream target ('then_run' / string 'if_empty_run')
+    if step.get("then_run") or isinstance(step.get("if_empty_run"), str):
+        return False
+
     # if_output_contains: only run if previous output matches
     if_contains = step.get("if_output_contains")
     if if_contains and if_contains not in prev_output:
@@ -375,6 +383,7 @@ def run_recipe(recipe: dict, mode: str, brand: str = "") -> bool:
     # Shared param store — carries across all steps
     params       = {}
     prev_output  = ""
+    skip_ids: set[str] = set()
     completed    = 0
     total        = len(steps)
 
@@ -389,7 +398,7 @@ def run_recipe(recipe: dict, mode: str, brand: str = "") -> bool:
         print(f"  {ui.GRAY}Step {i}/{total}{ui.RESET}", end="")
 
         # Conditional skip check
-        if _should_skip_step(step, prev_output, params):
+        if _should_skip_step(step, prev_output, params, skip_ids=skip_ids):
             print(f"  {ui.GRAY}(skipping — condition not met){ui.RESET}")
             continue
 
@@ -437,6 +446,13 @@ def run_recipe(recipe: dict, mode: str, brand: str = "") -> bool:
         else:
             prev_output = result["output"]
             completed  += 1
+            empty_target = step.get("if_empty_run")
+            if isinstance(empty_target, str) and prev_output.strip():
+                skip_ids.add(empty_target)
+            then_target = step.get("then_run")
+            contains_pat = step.get("if_output_contains")
+            if then_target and contains_pat and contains_pat not in prev_output:
+                skip_ids.add(then_target)
 
         # Checkpoint save
         session.recipe_state[recipe["id"]] = {
