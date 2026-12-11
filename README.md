@@ -64,11 +64,23 @@ Inside VERNUX:
 
 ## Install
 
-Copy and paste this into Termux (or Linux/macOS):
+> 💡 **On GitHub mobile or desktop:** Tap the **Copy** icon (**`📋`**) in the top-right corner of any code box below instead of holding and selecting text manually.
+
+**Option 1 — One-line installer** *(recommended — copy and paste into Termux, Linux, or macOS):*
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh | bash
 ```
+
+**Option 2 — Direct `git clone`:**
+
+```bash
+git clone https://github.com/DeVenLucaz/Vernux.git ~/vernux && bash ~/vernux/install.sh
+```
+
+**Option 3 — Direct download links:**
+- **Installer script:** [`install.sh`](https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh)
+- **Latest release (`v0.9.1`):** [Release Notes](https://github.com/DeVenLucaz/Vernux/releases/tag/v0.9.1) · [Download `.zip`](https://github.com/DeVenLucaz/Vernux/archive/refs/tags/v0.9.1.zip) · [Download `.tar.gz`](https://github.com/DeVenLucaz/Vernux/archive/refs/tags/v0.9.1.tar.gz)
 
 What the installer does automatically:
 - Installs `python3` and `git` if missing (works on Termux, Ubuntu/Debian, Fedora, Arch, Alpine, and macOS)
@@ -209,6 +221,16 @@ VERNUX is **in active development (`v0.9.1`)** leading up to `v1.0.0`:
 | 7 | Unified AI Backend | ♻️ Retired in v0.9.0 |
 | **8** | **Pure Data Engine** | **🚧 Active Development (`v0.9.1`)** |
 | 9 | Community & v1.0.0 | 🔄 Planned |
+
+---
+
+## Uninstall
+
+To completely remove VERNUX and its startup hook:
+
+```bash
+python3 ~/vernux/vernux.py shell disable 2>/dev/null; rm -rf ~/.vernux ~/vernux "${PREFIX:-/usr}/bin/vernux" ~/.local/bin/vernux
+```
 
 ---
 
