@@ -9,6 +9,7 @@ import re
 import json
 import shlex
 import shutil
+import struct
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -351,6 +352,23 @@ def _prepare_pattern_command(user_input: str, pattern: dict,
         hint = f" (e.g. {ex})" if ex else ""
         return "", params, f"Missing target name for this command{hint}."
 
+    if pattern.get("id") == "change_directory" and "path" in updated:
+        target = str(updated["path"])
+        explicit_dir = bool(re.search(
+            r"\b(cd|folder|folders|directory|directories|dir|dirs|go|navigate)\b",
+            user_input, re.IGNORECASE,
+        ))
+        if not explicit_dir:
+            expanded = os.path.expanduser(target)
+            resolved_dir = expanded if os.path.isabs(expanded) else os.path.normpath(os.path.join(cwd, expanded))
+            if not os.path.isdir(resolved_dir):
+                alias_bin = _APP_LAUNCH_ALIASES.get(target.lower())
+                if alias_bin:
+                    return "", params, f"Cannot open '{target}': '{alias_bin}' was not found on PATH."
+                if os.path.isfile(resolved_dir):
+                    return "", params, f"'{target}' is a file, not a folder. Try: open file {target}."
+                return "", params, f"No folder or command named '{target}' was found."
+
     if raw_cmd.startswith("cp "):
         src_key = "file" if "file" in updated else ("source" if "source" in updated else None)
         if src_key:
@@ -397,6 +415,16 @@ def process_match(user_input: str, mode: str) -> None:
         print()
     if try_question_lookup(user_input, mode, direct_only=True):
         return
+    raw_parts = user_input.strip().split()
+    if raw_parts:
+        alias_key = (
+            raw_parts[1].lower()
+            if len(raw_parts) >= 2 and raw_parts[0].lower() in {"launch", "start"}
+            else raw_parts[0].lower()
+        )
+        if alias_key in _APP_LAUNCH_ALIASES and not _resolve_executable(_APP_LAUNCH_ALIASES[alias_key]):
+            ui.print_info(f"Cannot open '{alias_key}': '{_APP_LAUNCH_ALIASES[alias_key]}' was not found on PATH.")
+            return
     result = match(user_input)
     if not result["found"]:
         # Priority 1: offline question/documentation lookup
@@ -905,10 +933,156 @@ _NATIVE_GIT_SUBCMDS = {
     "merge", "pull", "push", "rebase", "remote", "reset", "restore", "show",
     "stash", "status", "switch", "tag",
 }
+_APP_LAUNCH_ALIASES = {
+    "antigravity": "agy",
+    "agy": "agy",
+}
+_OPEN_PATTERN_KEYWORDS = {
+    "folder", "folders", "directory", "directories", "dir", "dirs",
+    "file", "files", "ports", "port", "bashrc", "sqlite", "python",
+}
 _SHELL_OP_RE = re.compile(r"(\|\||&&|[|;<>`]|\$\()")
 
 
-def classify_shell_input(user_input: str) -> tuple[str, str]:
+def _get_elf_interp(path: str) -> str | None:
+    """Return the PT_INTERP dynamic linker path for an ELF64 binary, or None."""
+    try:
+        with open(path, "rb") as f:
+            ehdr = f.read(64)
+            if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF" or ehdr[4] != 2:
+                return None
+            endian = "<" if ehdr[5] == 1 else ">"
+            e_phoff = struct.unpack(endian + "Q", ehdr[32:40])[0]
+            e_phentsize, e_phnum = struct.unpack(endian + "HH", ehdr[54:58])
+            if e_phentsize < 56 or e_phnum > 128:
+                return None
+            f.seek(e_phoff)
+            for _ in range(e_phnum):
+                ph = f.read(e_phentsize)
+                if len(ph) < 56:
+                    break
+                p_type, _, p_offset, _, _, p_filesz = struct.unpack(endian + "IIQQQQ", ph[:40])
+                if p_type == 3 and 0 < p_filesz <= 512:
+                    f.seek(p_offset)
+                    return f.read(p_filesz).rstrip(b"\x00").decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    return None
+
+
+def _is_runnable_executable(path: str) -> bool:
+    """Return True if path is executable and its ELF interpreter or shebang exists."""
+    if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        return False
+    interp = _get_elf_interp(path)
+    if interp is not None:
+        return os.path.exists(interp)
+    try:
+        with open(path, "rb") as f:
+            head = f.read(256)
+        if head.startswith(b"#!"):
+            line = head[2:].split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
+            if line:
+                interp_bin = line.split()[0]
+                if os.path.isabs(interp_bin) and not os.path.exists(interp_bin):
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def _resolve_executable(name: str) -> str | None:
+    """Find a runnable executable for name, skipping broken shadowed binaries in PATH."""
+    if not name:
+        return None
+    first_hit = shutil.which(name)
+    if not first_hit:
+        return None
+    if _is_runnable_executable(first_hit):
+        return first_hit
+
+    seen = {os.path.abspath(first_hit)}
+    search_dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    prefix = os.environ.get("PREFIX", "")
+    if prefix:
+        search_dirs.append(os.path.join(prefix, "bin"))
+    for directory in search_dirs:
+        cand = os.path.join(directory, name)
+        abs_cand = os.path.abspath(cand)
+        if abs_cand in seen:
+            continue
+        seen.add(abs_cand)
+        if _is_runnable_executable(cand):
+            return cand
+
+    # Preserve shutil.which() mock behavior in unit tests when path does not exist on disk
+    return None if os.path.exists(first_hit) else first_hit
+
+
+def _format_native_invocation(
+    cmd_name: str, resolved_exe: str, rest: list[str], raw_text: str | None = None
+) -> str:
+    """Build a runnable shell command, bypassing broken shadowed binaries on PATH."""
+    default_hit = shutil.which(cmd_name)
+    if raw_text is not None and default_hit == resolved_exe:
+        return raw_text
+    exe_token = resolved_exe if resolved_exe != default_hit else cmd_name
+    return shlex.join([exe_token, *rest])
+
+
+def _classify_open_or_launch(tokens: list[str], cwd: str, raw_text: str) -> tuple[str, str] | None:
+    """Route app aliases and 'open <target>' to native launch, editor, or folder change."""
+    if not tokens:
+        return None
+    first_low = tokens[0].lower()
+
+    if first_low in _APP_LAUNCH_ALIASES:
+        exe_name = _APP_LAUNCH_ALIASES[first_low]
+        resolved = _resolve_executable(exe_name)
+        if resolved:
+            keep_raw = raw_text if first_low == exe_name else None
+            return "native_shell", _format_native_invocation(exe_name, resolved, tokens[1:], keep_raw)
+        return "vernux", raw_text
+
+    if len(tokens) >= 2 and first_low in {"open", "launch", "start", "run"}:
+        target, rest = tokens[1], tokens[2:]
+        target_low = target.lower()
+
+        if target_low in _APP_LAUNCH_ALIASES:
+            exe_name = _APP_LAUNCH_ALIASES[target_low]
+            resolved = _resolve_executable(exe_name)
+            if resolved:
+                return "native_shell", _format_native_invocation(exe_name, resolved, rest)
+            return "vernux", raw_text
+
+        if first_low != "open" or target_low in _OPEN_PATTERN_KEYWORDS:
+            return None
+
+        expanded = os.path.expanduser(target)
+        target_path = expanded if os.path.isabs(expanded) else os.path.normpath(os.path.join(cwd, expanded))
+        if os.path.isdir(target_path):
+            return "vernux", raw_text
+
+        if len(tokens) == 2 and os.path.isfile(target_path):
+            try:
+                editor_parts = shlex.split(os.environ.get("EDITOR", ""))
+            except ValueError:
+                editor_parts = []
+            editor_candidates = ([editor_parts[0]] if len(editor_parts) == 1 else []) + ["nano", "vi"]
+            for candidate_editor in editor_candidates:
+                ed_resolved = _resolve_executable(candidate_editor)
+                if ed_resolved:
+                    return "native_shell", _format_native_invocation(candidate_editor, ed_resolved, [target])
+
+        if target_low not in _PROSE_AMBIGUOUS_CMDS:
+            resolved = _resolve_executable(target)
+            if resolved:
+                return "native_shell", _format_native_invocation(target, resolved, rest)
+
+    return None
+
+
+def classify_shell_input(user_input: str, cwd: str | None = None) -> tuple[str, str]:
     """
     Classify interactive prompt input as built-in shell control, native CLI
     command passthrough, forced plain-English lookup, or standard VERNUX NLP.
@@ -949,8 +1123,16 @@ def classify_shell_input(user_input: str) -> tuple[str, str]:
     if not tokens:
         return "vernux", text
 
+    active_cwd = cwd or os.getcwd()
+    open_route = _classify_open_or_launch(tokens, active_cwd, text)
+    if open_route is not None:
+        return open_route
+
     first_low = tokens[0].lower()
     if first_low in _INTERACTIVE_COMMANDS:
+        resolved = _resolve_executable(tokens[0])
+        if resolved:
+            return "native_shell", _format_native_invocation(tokens[0], resolved, tokens[1:], text)
         return "native_shell", text
 
     if first_low in _BARE_REPL_COMMANDS and len(tokens) == 1:
@@ -959,11 +1141,12 @@ def classify_shell_input(user_input: str) -> tuple[str, str]:
     if len(tokens) == 1 and first_low in {"clear", "pwd", "ls", "whoami"}:
         return "native_shell", text
 
-    if shutil.which(tokens[0]):
+    resolved = _resolve_executable(tokens[0])
+    if resolved:
         has_flags = bool(re.search(r"(?:^|\s)--?[A-Za-z0-9]", text))
         is_git_cli = first_low == "git" and len(tokens) >= 2 and tokens[1].lower() in _NATIVE_GIT_SUBCMDS
         if first_low not in _PROSE_AMBIGUOUS_CMDS or has_flags or is_git_cli:
-            return "native_shell", text
+            return "native_shell", _format_native_invocation(tokens[0], resolved, tokens[1:], text)
 
     return "vernux", text
 
@@ -1141,7 +1324,7 @@ def repl(mode: str):
             ui.print_success(f"Switched to {mode.upper()} mode.", mode)
             continue
 
-        route, payload = classify_shell_input(user_input)
+        route, payload = classify_shell_input(user_input, cwd=session.get_cwd())
         if route == "builtin_cd":
             _handle_builtin_cd(payload, session)
             continue

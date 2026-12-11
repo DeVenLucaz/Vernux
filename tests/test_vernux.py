@@ -478,6 +478,67 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
         # 7. Error map translates cp directory omission error cleanly
         self.assertIn("-r", executor.translate_error("cp: -r not specified; omitting directory 'llamdrop'"))
 
+    def test_open_antigravity_and_shadowed_executable_resolution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_bin = Path(tmp) / "bad_bin"
+            good_bin = Path(tmp) / "good_bin"
+            work_dir = Path(tmp) / "work"
+            sub_dir = work_dir / "myproj"
+            sample_file = work_dir / "notes.txt"
+            bad_bin.mkdir()
+            good_bin.mkdir()
+            sub_dir.mkdir(parents=True)
+            sample_file.write_text("hello\n")
+
+            bad_agy = bad_bin / "agy"
+            bad_agy.write_text("#!/nonexistent/interp/ld-linux\necho bad\n")
+            bad_agy.chmod(0o755)
+
+            good_agy = good_bin / "agy"
+            good_agy.write_text("#!/bin/sh\necho ok\n")
+            good_agy.chmod(0o755)
+
+            good_nano = good_bin / "nano"
+            good_nano.write_text("#!/bin/sh\necho nano\n")
+            good_nano.chmod(0o755)
+
+            fake_path = f"{bad_bin}{os.pathsep}{good_bin}"
+            with mock.patch.dict(os.environ, {"PATH": fake_path, "EDITOR": "nano"}):
+                # 1. Skips shadowed broken binary and finds runnable agy in PATH
+                self.assertEqual(vernux._resolve_executable("agy"), str(good_agy))
+
+                # 2. 'open antigravity' / 'antigravity' / 'agy' all route to native runnable agy
+                for phrase in ("open antigravity", "launch antigravity", "start antigravity", "antigravity", "open agy", "agy"):
+                    route, payload = vernux.classify_shell_input(phrase, cwd=str(work_dir))
+                    self.assertEqual(route, "native_shell", f"Expected native_shell for {phrase!r}")
+                    self.assertEqual(payload, str(good_agy), f"Unexpected payload for {phrase!r}")
+
+                route_args, payload_args = vernux.classify_shell_input("open antigravity --continue", cwd=str(work_dir))
+                self.assertEqual(route_args, "native_shell")
+                self.assertEqual(payload_args, f"{good_agy} --continue")
+
+                # 3. 'open <existing_folder>' stays Vernux cd; 'open <existing_file>' opens editor
+                route_dir, _ = vernux.classify_shell_input("open myproj", cwd=str(work_dir))
+                self.assertEqual(route_dir, "vernux")
+                route_file, payload_file = vernux.classify_shell_input("open notes.txt", cwd=str(work_dir))
+                self.assertEqual(route_file, "native_shell")
+                self.assertEqual(payload_file, "nano notes.txt")
+
+            # 4. When agy is missing on PATH, 'open antigravity' fails cleanly instead of cd antigravity
+            with mock.patch.dict(os.environ, {"PATH": str(work_dir)}):
+                cd_pat = next(p for p in matcher.load_patterns() if p["id"] == "change_directory")
+                _, _, err_app = vernux._prepare_pattern_command(
+                    "open antigravity", cd_pat, {"path": "antigravity"}, str(work_dir)
+                )
+                self.assertIsNotNone(err_app)
+                self.assertIn("agy", err_app)
+
+                _, _, err_file = vernux._prepare_pattern_command(
+                    "open notes.txt", cd_pat, {"path": "notes.txt"}, str(work_dir)
+                )
+                self.assertIsNotNone(err_file)
+                self.assertIn("file", err_file.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
