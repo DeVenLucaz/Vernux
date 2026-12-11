@@ -1,6 +1,6 @@
 # VERNUX
 
-> **Turn your Termux or Linux terminal into plain English. Simple words. Clear explanations. Built for phones.**
+> **Use your phone terminal in normal everyday English — no need to memorize cryptic commands.**
 
 [![Status](https://img.shields.io/badge/Status-In%20Development-yellow.svg)]()
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -12,230 +12,172 @@
 [![100% Offline](https://img.shields.io/badge/Engine-Pure%20Data%20(100%25%20Offline)-brightgreen.svg)]()
 [![Free Forever](https://img.shields.io/badge/Free-Forever-brightgreen.svg)]()
 
-> **🚧 Active Development (`v0.9.1` — Pre-1.0):** VERNUX is under active development. Core offline execution, beginner phone UX, learning tools, and cross-device portability work today, while new patterns, device quirks, and pre-`v1.0.0` polish continue to evolve.
+> **🚧 In Development (`v0.9.1`):** VERNUX is actively being built toward `v1.0.0`. Everyday tasks, beginner explanations, safety checks, and cross-device support already work offline today while we continue adding more commands and device fixes.
 
 ---
 
-## What is VERNUX?
+## What Does VERNUX Actually Do?
 
-VERNUX is a free, open-source natural language terminal layer built first for **Termux on Android** and portable across **Linux, WSL, `proot-distro`, and macOS**. Instead of memorizing flags on a small phone keyboard, type normal words — VERNUX finds the command, checks safety and prerequisites, runs it, translates results into plain English, and teaches you as you go.
+Normally, a terminal (like Termux on Android or Bash on Linux) makes you memorize codes like `cd ~/llamdrop`, `ls -la`, or `df -h`. One typo on a small phone keyboard, and it fails.
 
+**VERNUX replaces hard commands with plain English.** You type what you want in normal words, and VERNUX finds the safe command, runs it, and shows the answer in simple language.
+
+### Normal Terminal vs VERNUX
+
+| What you want to do | Normal terminal command | What you type in VERNUX |
+|---|---|---|
+| Go inside your `llamdrop` folder | `cd ~/llamdrop` | `open llamdrop` |
+| Go back to the previous folder | `cd -` | `go back` |
+| See all files inside this folder | `ls -la` | `files` |
+| Check how much storage is free | `df -h ~` | `space` |
+| Check how much RAM is free | `free -h` | `ram` |
+| Copy a folder to phone Downloads | `cp -r llamdrop /sdcard/Download/` | `save llamdrop folder to phone` |
+| Find your Wi-Fi / local IP address | `ifconfig \| grep 'inet '` | `what is my ip` |
+| Find the biggest folders/files | `du -sh * \| sort -rh \| head -10` | `find large files` |
+| Install Python | `pkg install python3 -y` | `install python` |
+| Upload a project to GitHub | `git init`, `ssh-keygen`, `git remote`... | `push my project to github` |
+
+### Quick Example Session
+
+```text
+Normal terminal:
+  $ cd ~/llamdrop && ls -la
+
+Inside VERNUX:
+  VERNUX 🟢 ~ ❯ open llamdrop
+  VERNUX 🟢 ~/llamdrop ❯ files
+  VERNUX 🟢 ~/llamdrop ❯ space
+    Storage: 64% used. About 24.5GB free.
+
+  VERNUX 🟢 ~/llamdrop ❯ explain last
+    You typed:  space
+    Real cmd :  df -h ~
+    Piece by piece:
+      df    check free disk space
+      -h    human-readable sizes (MB/GB)
+      ~     your home folder
 ```
-VERNUX 🟢 > files
-VERNUX 🟢 > space
-VERNUX 🟢 > what is my ip
-VERNUX 🟢 > explain last
-VERNUX 🟢 > teach me
-VERNUX 🟡 > install python
-VERNUX 🟡 > push my project to github
-VERNUX 🟢 > explain rg
-```
 
-**VERNUX will always be completely free. It cannot be sold. The GPL v3 license enforces this permanently.**
+**No AI downloads, no API keys, no internet needed after install.** Starts instantly and is **100% free forever under GPL v3**.
 
 ---
 
 ## Install
 
+Copy and paste this into Termux (or Linux/macOS):
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh | bash
 ```
 
-That's it. The installer:
-- Auto-detects **Termux**, **Linux (`apt`, `dnf`, `pacman`, `apk`)**, **WSL**, or **macOS (`brew`)**
-- Checks Python 3.8+ and `git` (and installs them via your package manager if missing)
-- Clones VERNUX to `~/vernux/`
-- Builds the `152` curated pattern database and `747+` offline command library (`tldr-pages` + Linux Command Library)
-- Profiles your device (platform, RAM tier, brand, storage)
-- Runs 100% offline with zero AI models or API keys (instant startup)
-- Installs the `vernux` command to `$PREFIX/bin` on Termux or `~/.local/bin` on Linux/macOS
-- Optional always-on shell hook + Oh-My-Zsh-style prompt themes (`vernux`, `robby`, `power`, `minimal`)
+What the installer does automatically:
+- Installs `python3` and `git` if missing (works on Termux, Ubuntu/Debian, Fedora, Arch, Alpine, and macOS)
+- Downloads VERNUX to `~/vernux/`
+- Builds the offline database (`152` built-in tasks, `10` guided setups, and `747+` command explanations)
+- Creates the `vernux` command so you can start it from anywhere
+- Optionally lets VERNUX open automatically whenever you start Termux
 
-**Requirements:**
-- **Android (Primary):** [Termux](https://f-droid.org/en/packages/com.termux/) from F-Droid (not Play Store), Python 3.8+
-- **Desktop / WSL / `proot`:** Any Linux or macOS terminal with Python 3.8+ and `git`
+Then just type:
+
+```bash
+vernux
+```
 
 ---
 
-## Usage
+## Three Modes (Beginner to Expert)
+
+When you run VERNUX the first time, pick the level that fits you:
+
+| Mode | Best for | What happens |
+|---|---|---|
+| 🟢 **Noob** | Never used a terminal | Simple English only; hides scary commands, summarizes results clearly, confirms before making changes |
+| 🟡 **Learner** | Want to learn Linux while working | Shows the real command and explains each part before running it |
+| 🔴 **Pro** | Already know terminal commands | Runs fast with minimal prompts; warns only on dangerous commands |
+
+**How to switch modes anytime:**
+- Inside VERNUX: type `teach me` or `learn mode` (switches to Learner), `pro mode`, or `simple mode` (back to Noob)
+- Outside VERNUX: `vernux config mode learner` (or `noob` / `pro`)
+
+---
+
+## Want to Learn Even in Noob Mode?
+
+You don't have to stay in the dark when using Noob mode:
+- Type **`explain last`** (or `what command ran`) after any action to see the exact Linux command VERNUX just ran and what every flag means.
+- Type **`explain <anything>`** (like `explain grep`, `explain rg`, or `explain check open ports`) to get an offline beginner explanation — no internet needed.
+- Type **`teach me`** whenever you are ready to start seeing commands before they run, and **`simple mode`** to hide them again.
+
+And if you already know some terminal commands (`ls -la`, `git status`, `nano notes.txt`), you can type them directly inside VERNUX too — normal commands and plain English work side by side.
+
+---
+
+## Built-In Guided Setups (Recipes)
+
+For multi-step tasks, say one sentence and VERNUX walks you through step by step:
+
+| Say this | What VERNUX guides you through |
+|---|---|
+| `push project to github` | Git setup, SSH key creation, linking GitHub, and pushing |
+| `setup python dev environment` | Python, pip, virtual environment, starter project |
+| `download youtube video` | Installs `yt-dlp` + `ffmpeg` and saves to Downloads |
+| `make termux look good` | Installs Zsh, Oh My Zsh, themes, and shortcuts |
+| `set up local web server` | Finds your IP and serves your current folder on Wi-Fi |
+| `backup termux to sdcard` | Backs up your home folder and packages to Downloads |
+| `setup nodejs project` | Sets up Node.js, npm, and a starter Express app |
+| `compress and share folder` | Zips a folder and opens Android Share |
+| `fix termux storage access` | Checks and fixes storage permission issues |
+| `update everything` | Updates system packages, pip, npm, and cleans cache |
+
+---
+
+## Built-In Safety Checks
+
+Before running anything risky, VERNUX checks what the command affects:
+
+| Safety level | Meaning | What VERNUX does |
+|---|---|---|
+| 🟢 **Safe** | Read-only checks (`files`, `space`, `my ip`) | Runs right away without nagging you |
+| 🟡 **Caution** | Creates, edits, installs, or deletes files | Explains what will happen and asks `[y/N]` first in Noob mode |
+| 🔴 **Danger** | Harder-to-undo changes | Shows a clear warning and asks confirmation |
+| ☠️ **Blocked / No-undo** | Could wipe your phone/system (like `rm -rf /`) | Hard-blocked automatically or requires typing `yes` |
+
+Protected folders like `/sdcard/` and `~/.ssh/` have extra safeguards against accidental deletion.
+
+---
+
+## Fixes Common Phone & Beginner Mistakes Automatically
+
+- **Wrong package names:** `install python` installs `python3`; `install gcc` uses `clang` on Termux (and `gcc` on Ubuntu/Linux); `install youtube-dl` uses `yt-dlp`; `install mysql` uses `mariadb`; `install node` uses `nodejs`.
+- **Android gotchas built in:** Ask plain questions like `permission denied sdcard`, `termux stops when screen turns off`, or `authentication failed git push` for clear fixes (including Xiaomi MIUI, OPPO ColorOS, Samsung, Vivo, and Realme battery/storage tips).
+- **Helpful extras for phone typing:** If VERNUX isn't sure what you meant, it suggests numbered options you can trigger by typing `1`, `2`, or `3` — and if a command needs a folder/file name (like `make folder`), it prompts you instead of failing.
+
+---
+
+## Works Across Devices
+
+Built primarily for **Termux on Android**, and adapts cleanly to other environments too:
+- **Other Android devices / Termux builds:** Automatically falls back between `ifconfig` and `ip addr show`, between `/sdcard/Download` and `~/storage/downloads`, and respects your active `$PREFIX`.
+- **Linux (`apt`, `dnf`, `pacman`, `apk`), `proot-distro`, WSL, and macOS (`brew`):** Automatically translates `pkg` commands to your system's package manager, maps Downloads cleanly, and skips Android-only warnings in `vernux doctor`.
+
+---
+
+## Quick Command Reference (Optional)
 
 ```bash
 vernux                        # start VERNUX
-vernux shell enable           # open VERNUX permanently when Termux starts
-vernux theme robby            # pick prompt theme (vernux / robby / power / minimal)
-vernux doctor                 # check your full setup (20 checks)
-vernux update                 # update VERNUX + refresh data files
-vernux stats                  # session summary
-vernux config mode learner    # change mode (noob / learner / pro)
-vernux explain grep           # explain any command (offline)
-vernux library grep           # full command reference card
-vernux library search <term>  # search across 700+ commands
-vernux library related grep   # find commands in the same category
-vernux library categories     # browse all command categories
-vernux recipes                # list all built-in recipes
-vernux --version              # show version
+vernux config mode learner    # switch mode (noob / learner / pro)
+vernux theme robby            # prompt style (vernux / robby / power / minimal)
+vernux shell enable           # start VERNUX automatically when terminal opens
+vernux doctor                 # run 20-point health check
+vernux update                 # update VERNUX + offline command library
+vernux explain grep           # explain a command offline
+vernux library search zip     # search 747+ offline command cards
+vernux recipes                # list all 10 guided workflows
+vernux --version              # show current version
 ```
 
-Once inside VERNUX, mix plain English and real shell commands seamlessly:
-
-```
-VERNUX 🟢 ~/projects (main) ❯ install nodejs
-VERNUX 🟢 ~/projects (main) ❯ ls -la
-VERNUX 🟢 ~/projects (main) ❯ what is chmod
-VERNUX 🟢 ~/projects (main) ❯ push my project to github
-VERNUX 🟢 ~/projects (main) ❯ !bash
-```
-
-### Permanent Termux Shell & Prompt Themes
-Make VERNUX feel built into Termux just like Oh My Zsh:
-- **`vernux shell enable`** — adds an interactive, recursion-safe hook to `~/.zshrc` / `~/.bashrc` so Termux boots straight into your VERNUX prompt (`exit` anytime drops back to Zsh/Bash, or launch with `VERNUX_SKIP=1 zsh` to bypass once).
-- **`vernux theme <name>`** — switch between `vernux`, `robby`, `power`, and `minimal` prompt styles with live git branch/dirty indicators, exit status, arrow-key history, and tab completion.
-- **Native command passthrough** — `cd`, `export`, `ls -la`, `git diff`, `nano`, `vim`, pipes (`|`), and `./scripts` execute natively with full TTY and safety checks, while `!<cmd>` forces raw shell and `?<query>` forces VERNUX lookup.
-
----
-
-## Phone Beginner UX & Learning
-
-Designed for small phone keypads using everyday words (no cryptic terminal jargon or text-speak shortcuts needed):
-
-- **Short everyday phrases:** type `files`, `space`, `ram`, `battery`, `wifi`, `my ip`, `downloads`, `go back`, `make folder`, or `open antigravity` — safe read-only checks run immediately without extra `[y/N]` friction.
-- **Plain-English results & quick-picks:** `df`, `free`, `ifconfig`/`ip`, `du`, `grep`, and `find` outputs are summarized in friendly wording in Noob mode; near-miss suggestions can be run by tapping `1`, `2`, or `3`.
-- **Interactive prompts & dependency checks:** missing targets (e.g. `make folder`) prompt right away instead of failing, and missing tools (e.g. `termux-api`, `iproute2`, `openssl`) are detected cleanly before running.
-- **Learn inside Noob mode anytime:**
-  - `explain last` (or `what command ran`) shows the exact command Vernux just executed and breaks down every token/flag piece by piece.
-  - `explain <command or phrase>` (e.g. `explain rg`, `explain check open ports`) searches the curated dictionary, `747+` `tldr-pages` entries, and Vernux tasks offline.
-  - `teach me` / `learn mode` switches straight into **Learner** (`🟡`) so every command is shown and explained before running; `simple mode` switches back to **Noob** (`🟢`).
-
----
-
-## Modes
-
-| Mode | Who It's For | What It Shows |
-|---|---|---|
-| 🟢 **Noob** | Never used a terminal | Plain English by default; `explain last` or `teach me` whenever you want to learn |
-| 🟡 **Learner** | Know a little, learning more | Real command + token breakdown shown before running + undo hints |
-| 🔴 **Pro** | Know what you're doing | Fast execution, minimal friction, confirmations only for higher-risk actions |
-
-Switch anytime: type `teach me` / `learn mode` / `pro mode` / `simple mode` / `switch mode learner` inside VERNUX, or run `vernux config mode learner` from the shell.
-
----
-
-## Safety
-
-Every command is classified before it runs:
-
-| Level | Meaning | What Happens |
-|---|---|---|
-| 🟢 Safe | Read-only or low-risk | Runs (Learner/Pro auto, Noob confirms once) |
-| 🟡 Caution | Modifies or removes something | Warning shown, you confirm |
-| 🔴 Danger | Irreversible or affects important files | Big warning, consequences explained, you confirm |
-| ☠️ No-undo | Could destroy your system | Hard stop — type "yes" explicitly or it won't run |
-
-**Protected paths** (`/sdcard/`, `~/.ssh/`, Termux binaries) are never auto-run with dangerous commands.  
-**Hard stops** (rm -rf /, fork bombs, dd to disk) are blocked regardless of mode or confirmation.
-
----
-
-## Offline Command Library
-
-VERNUX ships with an offline command reference library covering **747+ commands** built from `tldr-pages` and Linux Command Library — no internet or separate reference app needed.
-
-```
-VERNUX 🟡 > library grep
-VERNUX 🟡 > library search compress files
-VERNUX 🟡 > library category network
-VERNUX 🟡 > library related curl
-VERNUX 🟡 > library categories
-```
-
-When you type something VERNUX doesn't recognize as a task, it automatically checks its built-in command dictionary, offline library, and related recipes before offering `1`/`2`/`3` quick-pick pattern hints.
-
-To rebuild the offline library manually if needed:
-```bash
-python3 tools/build_library_tldr.py
-```
-
----
-
-## Recipes
-
-Recipes are verified multi-step workflows. Say one phrase, VERNUX walks you through everything — installing prerequisites, collecting what it needs, running each step in order.
-
-| Say this | What happens |
-|---|---|
-| `push project to github` | Full wizard: git init, SSH key, remote, push |
-| `setup python dev environment` | Python, pip, venv, project structure |
-| `download youtube video` | Install yt-dlp + ffmpeg, download to Downloads |
-| `make termux look good` | zsh + Oh My Zsh + theme + useful aliases |
-| `set up local web server` | Python HTTP server accessible on your network |
-| `backup termux to sdcard` | Full Termux backup → your Downloads folder |
-| `setup nodejs project` | Node.js + npm + Express + starter server |
-| `compress and share folder` | zip + Android share sheet |
-| `fix termux storage access` | Diagnose + fix all storage permission issues |
-| `update everything` | pkg upgrade + pip + npm + cleanup |
-
-If a step fails mid-recipe, VERNUX shows exactly what completed and what didn't — you don't start over.
-
----
-
-## Offline Help
-
-VERNUX can explain any bash command, fully offline:
-
-```
-VERNUX 🟡 > what is grep
-VERNUX 🟡 > explain chmod
-VERNUX 🟡 > how does git stash work
-VERNUX 🟡 > explain search download
-```
-
-Explanation lookup uses a two-layer offline system:
-1. **Built-in dictionary** — 60+ Termux-curated entries with full noob/learner/pro depth
-2. **Offline library** — 700+ commands from Linux Command Library + tldr-pages (built at install)
-
----
-
-## Reality Bridge
-
-VERNUX knows about the non-obvious things that break Termux beginners — the gaps between "what Linux docs say" and "what actually happens on Android."
-
-Type a problem in plain English and VERNUX explains the fix:
-
-```
-VERNUX 🟢 > permission denied sdcard
-VERNUX 🟢 > authentication failed git push  
-VERNUX 🟢 > termux stops when screen turns off
-VERNUX 🟢 > package not found
-VERNUX 🟢 > how do i run a bash script
-```
-
-Includes brand-specific notes for Xiaomi (MIUI), OPPO (ColorOS), Samsung, Vivo, and Realme.
-
----
-
-## Package Intelligence
-
-VERNUX silently fixes wrong package names before installing:
-
-| You type | VERNUX uses |
-|---|---|
-| `install python` | `pkg install python3` |
-| `install node` | `pkg install nodejs` |
-| `install gcc` | `pkg install clang` (Termux uses clang) |
-| `install mysql` | `pkg install mariadb` |
-| `install sudo` | `pkg install tsu` |
-| `install youtube-dl` | `pkg install yt-dlp` (youtube-dl is abandoned) |
-| `install screen` | `pkg install tmux` |
-
-On low-RAM devices, VERNUX warns before installing heavy packages and suggests lighter alternatives.
-
----
-
-## Cross-Device Compatibility
-
-VERNUX keeps full Android/Termux intelligence while adapting cleanly to other devices:
-- **Other Android / Termux builds:** falls back between `ifconfig` and `ip addr show`, between `/sdcard/Download` and `~/storage/downloads`, and respects custom `$PREFIX` locations for backups and binaries.
-- **Linux (`apt`, `dnf`, `pacman`, `apk`), `proot-distro`, WSL, and macOS (`brew`):** auto-detects the host OS and package manager, translates `pkg` commands automatically, maps `/sdcard/Download` to `~/Downloads`, falls back to `sysctl`/`vm_stat` on macOS, and avoids false Android warnings in `vernux doctor`.
+Inside VERNUX, put `!` before anything (`!ls`) to force raw shell, or `?` (`?space`) to force plain-English matching.
 
 ---
 
@@ -243,17 +185,17 @@ VERNUX keeps full Android/Termux intelligence while adapting cleanly to other de
 
 | Requirement | Notes |
 |---|---|
-| Android (Termux) | Install [Termux from F-Droid](https://f-droid.org/en/packages/com.termux/) — NOT Google Play Store |
+| Android (Primary) | Install [Termux from F-Droid](https://f-droid.org/en/packages/com.termux/) (not the outdated Play Store version) |
 | Linux / WSL / macOS | Works on Debian, Ubuntu, Fedora, Arch, Alpine, `proot-distro`, WSL, and macOS |
-| Python | 3.8+ (`pkg install python3` or OS package manager; stdlib only — zero pip dependencies) |
-| Storage | ~20MB for VERNUX + offline command library |
-| Internet | Only for install and `vernux update` — runs 100% offline after |
+| Python | 3.8+ (`pkg install python3` or system package manager — zero external pip dependencies) |
+| Storage | ~20 MB total |
+| Internet | Needed only for install and `vernux update` — works 100% offline afterward |
 
 ---
 
 ## Project Status
 
-VERNUX is **in active development** on the `v0.9.x` Pure Data Engine series leading up to `v1.0.0`:
+VERNUX is **in active development (`v0.9.1`)** leading up to `v1.0.0`:
 
 | Phase | Name | Status |
 |---|---|---|
@@ -272,55 +214,21 @@ VERNUX is **in active development** on the `v0.9.x` Pure Data Engine series lead
 
 ## Contributing
 
-See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the full guide.
-
-The easiest ways to contribute:
-- **Recipes** — submit a multi-step workflow via the recipe submission issue template
-- **Device notes** — report Termux quirks on your specific device in [docs/DEVICES.md](docs/DEVICES.md)
-- **Bug reports** — use the bug report issue template
-- **Pattern suggestions** — open a feature request for tasks not yet covered
+See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the full guide. You can help by adding recipes ([docs/RECIPES.md](docs/RECIPES.md)), reporting phone/device quirks ([docs/DEVICES.md](docs/DEVICES.md)), or suggesting everyday English phrases.
 
 ---
 
 ## Data Sources & Credits
 
-VERNUX's offline knowledge base is built from the following open-source projects. We are grateful to their contributors.
-
-### Linux Command Library
-> Command reference data used in `data/library.json` and `modules/explainer.py`
-
-- **Source:** [LinuxCommandLibrary](https://github.com/SimonSchubert/LinuxCommandLibrary) by Simon Schubert
-- **License:** Apache License 2.0
-- **What we use:** Command descriptions, synopsis, and usage examples for 500+ Linux commands, fetched and converted to Vernux's offline format by `tools/fetch_library.py`
-- **Note:** Man page content within the app retains its original copyright per command author
-
-### NL2Bash Corpus
-> Natural language → command pairs used to generate trigger phrases in `data/patterns.json`
-
-- **Source:** [TellinaTool/nl2bash](https://github.com/TellinaTool/nl2bash) — Xi Victoria Lin, Chenglong Wang, Derry Wijaya, Luke Zettlemoyer (University of Washington)
-- **License:** MIT License (dataset in `data/bash/` is separately MIT licensed)
-- **Paper:** *NL2Bash: A Corpus and Semantic Parser for Natural Language Interface to the Linux Operating System* — [arxiv.org/abs/1802.08979](https://arxiv.org/abs/1802.08979)
-- **What we use:** English descriptions from `all.nl` paired with bash commands from `all.cm`. Filtered to Termux-relevant commands, cleaned, and converted to trigger phrases by `tools/build_patterns_db.py`
-
-### tldr-pages
-> Community cheatsheets used to generate trigger phrases and to expand the offline command library in `data/library.json`
-
-- **Source:** [tldr-pages/tldr](https://github.com/tldr-pages/tldr) — community-maintained
-- **License:** [Creative Commons CC0 1.0 Universal](https://github.com/tldr-pages/tldr/blob/main/LICENSE.md) (public domain dedication)
-- **What we use:**
-  - Example descriptions from `pages/android/`, `pages/linux/`, and `pages/common/` — converted to trigger phrases and learner descriptions by `tools/build_patterns_db.py`
-  - Command descriptions and examples from all three platforms — converted to VERNUX's offline library format by `tools/build_library_tldr.py`, filling gaps not covered by LinuxCommandLibrary. tldr entries add 200+ additional commands including git subcommands, termux-specific tools, and modern CLI utilities.
-- **Contributors:** [tldr-pages contributors](https://github.com/tldr-pages/tldr/graphs/contributors)
+VERNUX's offline knowledge base is built from open-source community projects:
+- **[LinuxCommandLibrary](https://github.com/SimonSchubert/LinuxCommandLibrary)** by Simon Schubert (Apache 2.0)
+- **[NL2Bash](https://github.com/TellinaTool/nl2bash)** (`TellinaTool/nl2bash`, MIT License, [arxiv.org/abs/1802.08979](https://arxiv.org/abs/1802.08979))
+- **[tldr-pages](https://github.com/tldr-pages/tldr)** community cheatsheets (Creative Commons CC0 1.0)
 
 ---
 
 ## License
 
-GNU General Public License v3.0 — see [LICENSE](LICENSE)
+GNU General Public License v3.0 — see [LICENSE](LICENSE). VERNUX will always stay free and open-source.
 
-VERNUX is free. It will always be free. Modified versions must stay free and open-source under GPL v3.
-
----
-
-*Built by [@DeVenLucaz](https://github.com/DeVenLucaz/)*  
-*If VERNUX helped you, star the repo and share it with someone who needs it.*
+*Built by [@DeVenLucaz](https://github.com/DeVenLucaz/)*
