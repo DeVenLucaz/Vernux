@@ -265,6 +265,8 @@ def _is_segment_read_only(segment: str) -> bool:
 
     if cmd in _SIMPLE_READ_ONLY_CMDS:
         return True
+    if cmd == "command":
+        return len(args_low) >= 2 and args_low[0] == "-v"
     if cmd == "tail":
         return not any(a in ("-f", "--follow") or a.startswith("-f") for a in args_low)
     if cmd == "sort":

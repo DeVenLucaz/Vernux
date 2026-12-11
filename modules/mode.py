@@ -43,17 +43,10 @@ def should_show_command(mode: str, safety_level: str) -> bool:
 
 def requires_confirmation(mode: str, safety_level: str) -> bool:
     """
-    Decide if user confirmation is needed before running.
-    Noob confirms everything.
-    Learner confirms yellow and above.
-    Pro confirms red and above.
+    Legacy wrapper kept for compatibility; delegates to modules.safety.requires_confirmation.
     """
-    if mode == "noob":
-        return True
-    elif mode == "learner":
-        return safety_level in ("yellow", "red", "skull")
-    else:  # pro
-        return safety_level in ("red", "skull")
+    from modules.safety import requires_confirmation as _safety_confirm
+    return _safety_confirm(safety_level, mode)
 
 
 def format_pre_run(entry: dict, mode: str, params: dict = None) -> dict:
@@ -111,6 +104,9 @@ def _build_command_parts(command: str) -> list[dict]:
         "cp":        "copy a file",
         "ls":        "list files in the current directory",
         "cd":        "change to a different directory",
+        "..":        "parent folder (one level up)",
+        "~":         "your home folder",
+        "-":         "the previous folder you were in",
         "mkdir":     "create a new folder",
         "-p":        "create parent folders if needed",
         "chmod":     "change file permissions",
@@ -129,17 +125,38 @@ def _build_command_parts(command: str) -> list[dict]:
         "pip":       "Python package manager",
         "zip":       "create a zip archive",
         "unzip":     "extract a zip archive",
+        "tar":       "create or extract .tar.gz archives",
+        "-czf":      "create compressed gzip archive file",
+        "-xzf":      "extract compressed gzip archive file",
         "df":        "show disk/storage usage",
+        "du":        "measure file and folder sizes",
+        "-sh":       "summary total in human-readable units (MB/GB)",
+        "sort":      "sort lines of output",
+        "-rh":       "reverse sort by human-readable size",
+        "head":      "show first lines of output",
+        "tail":      "show last lines of output",
+        "-n":        "limit number of lines",
         "free":      "show RAM usage",
         "ping":      "test network connection",
         "-c":        "limit to N packets",
         "ps":        "show running processes",
+        "aux":       "show all processes with details",
         "kill":      "stop a running process",
         "clear":     "clear the terminal screen",
         "cat":       "display file contents",
         "grep":      "search for text inside files",
         "find":      "search for files by name or type",
         "pwd":       "print current directory path",
+        "ifconfig":  "show network interfaces and IP addresses",
+        "command":   "shell builtin to inspect commands",
+        "-v":        "show the path/type of a command",
+        "nano":      "open simple terminal text editor",
+        "lsof":      "list open files and connections",
+        "touch":     "create an empty file or update timestamp",
+        "termux-setup-storage": "grant Termux access to Android storage",
+        "termux-battery-status": "read Android battery status",
+        "termux-share": "open Android share sheet for a file",
+        "termux-wake-lock": "keep Termux awake when screen is off",
         "&&":        "run next command only if this one succeeded",
         "||":        "run next command only if this one failed",
         "|":         "pipe: send output of this to next command",

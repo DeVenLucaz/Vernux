@@ -591,12 +591,15 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
         # 5. 'what is my ip' runs show_ip_address while 'what is grep' explains grep
         fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
         with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(vernux.shutil, "which", return_value="/usr/bin/ifconfig"), \
              mock.patch.object(vernux, "run", return_value={
-                 "stdout": "inet 192.168.1.5/24\n", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
+                 "stdout": "        inet 192.168.1.5  netmask 255.255.255.0\n", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
              }) as mock_run:
-            with redirect_stdout(io.StringIO()):
+            buf_ip = io.StringIO()
+            with redirect_stdout(buf_ip):
                 vernux.process_match("what is my ip", "noob")
-            self.assertEqual(mock_run.call_args[0][0], "ip addr show | grep 'inet '")
+            self.assertEqual(mock_run.call_args[0][0], "ifconfig | grep 'inet '")
+            self.assertIn("192.168.1.5", buf_ip.getvalue())
 
         with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
              mock.patch.object(vernux, "run") as mock_run_grep:
@@ -641,6 +644,142 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
                 self.assertEqual(os.path.realpath(sess_nav.get_cwd()), os.path.realpath(tmp1))
             finally:
                 os.chdir(orig_dir)
+
+
+class AuditAndNoobLearningTests(unittest.TestCase):
+    """Verify Termux audit fixes, matcher index scaling, and noob learning UX."""
+
+    def test_patterns_deduplicated_and_termux_safe(self):
+        raw = json.loads((ROOT / "data" / "patterns.json").read_text(encoding="utf-8"))
+        patterns = raw.get("patterns", raw)
+        self.assertGreaterEqual(len(patterns), 150)
+
+        seen_triggers = {}
+        collisions = []
+        by_id = {}
+        for p in patterns:
+            by_id[p["id"]] = p
+            for trig in p.get("triggers", []):
+                norm = " ".join(trig.lower().split())
+                if norm in seen_triggers and seen_triggers[norm] != p["id"]:
+                    collisions.append((norm, seen_triggers[norm], p["id"]))
+                seen_triggers[norm] = p["id"]
+
+        self.assertEqual(collisions, [])
+        self.assertIn("ifconfig", by_id["show_ip_address"]["command"])
+        self.assertIn("ifconfig", by_id["show_network_interfaces"]["command"])
+        self.assertEqual(by_id["check_command_exists"]["command"], "command -v {command}")
+        self.assertIn("iproute2", by_id["check_open_ports"].get("requires", []))
+
+    def test_matcher_index_handles_exact_short_fuzzy_and_scaled_sets(self):
+        patterns = matcher.load_patterns()
+        self.assertEqual(matcher.match("files")["pattern"]["id"], "list_files")
+        self.assertEqual(matcher.match("ls")["pattern"]["id"], "list_files")
+        self.assertEqual(matcher.match("instal python")["pattern"]["id"], "install_python")
+        self.assertFalse(matcher.match("zqxwvut nothing here")["found"])
+
+        # Simulate scaling past 700 patterns and verify target resolution remains exact
+        scaled = list(patterns)
+        for round_idx in range(4):
+            for idx, p in enumerate(patterns):
+                copy_p = dict(p)
+                copy_p["id"] = f"scaled_{round_idx}_{p['id']}"
+                copy_p["triggers"] = [f"extra{round_idx}{idx} {t}" for t in p.get("triggers", [])[:1]]
+                scaled.append(copy_p)
+        with mock.patch.object(matcher, "load_patterns", return_value=scaled):
+            res = matcher.match("check disk space")
+        self.assertTrue(res["found"])
+        self.assertEqual(res["pattern"]["id"], "check_storage")
+
+    def test_ifconfig_fallback_and_requires_precheck(self):
+        pat_ip = {"id": "show_ip_address", "command": "ifconfig | grep 'inet '"}
+        with mock.patch.object(vernux.shutil, "which", side_effect=lambda b: None if b == "ifconfig" else "/usr/bin/ip"):
+            prepared, _, err = vernux._prepare_pattern_command("what is my ip", pat_ip, {}, os.getcwd())
+        self.assertIsNone(err)
+        self.assertEqual(prepared, "ip addr show | grep 'inet '")
+
+        pat_ports = {"id": "check_open_ports", "requires": ["iproute2"]}
+        with mock.patch.object(vernux.shutil, "which", return_value=None), \
+             mock.patch.object(vernux, "pkg_is_installed", return_value=False), \
+             mock.patch.object(vernux.ui, "confirm", return_value=False):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                ok = vernux._check_pattern_requires(pat_ports, "noob")
+        self.assertFalse(ok)
+        self.assertIn("iproute2", buf.getvalue())
+
+    def test_read_only_command_v_translations_and_mode_confirm_parity(self):
+        self.assertTrue(safety.is_read_only_command("command -v python3"))
+
+        for level in ("green", "yellow", "red", "skull"):
+            for m in ("noob", "learner", "pro"):
+                self.assertEqual(
+                    mode.requires_confirmation(m, level),
+                    safety.requires_confirmation(level, m),
+                )
+
+        ip_text = ui._translate_stdout_noob(
+            "wlan0: flags=4163<UP>\n        inet 10.0.0.42  netmask 255.255.255.0\n",
+            "ifconfig | grep 'inet '",
+        )
+        self.assertIn("10.0.0.42", ip_text)
+
+        du_text = ui._translate_stdout_noob("1.2G\tdownloads\n", "du -sh * | sort -rh | head -10")
+        self.assertIn("1.2G", du_text)
+        self.assertIn("downloads", du_text)
+
+        grep_text = ui._translate_stdout_noob("app.py:12:def main():\n", "grep -rn 'main' .")
+        self.assertIn("1 match", grep_text.lower())
+
+    def test_noob_tldr_explain_and_explain_last_and_pattern_explain(self):
+        fake_lib = {
+            "rg": {
+                "synopsis": "rg <pattern>",
+                "category": "text",
+                "description": "Ripgrep recursively searches directories.",
+                "short": "Search text recursively.",
+                "noob": "Ripgrep scans files fast.\n\nFor example:\n  rg hello",
+                "learner": "# Search text\nrg hello",
+                "examples": ["rg hello"],
+                "source": "tldr-pages",
+                "more_url": "https://github.com/BurntSushi/ripgrep",
+            }
+        }
+        with mock.patch.object(explainer, "_load_library", return_value=fake_lib):
+            noob_out = explainer.explain("rg", "noob")
+        self.assertIn("Ripgrep scans files fast.", noob_out)
+        self.assertIn("[tldr-pages]", noob_out)
+        self.assertIn("explain last", noob_out)
+        self.assertIn("learn mode", noob_out)
+
+        sess = context.SessionContext()
+        sess.log_command("files", "ls -la", 0)
+        buf_last = io.StringIO()
+        with redirect_stdout(buf_last):
+            ok_last = vernux.handle_explain_last(sess, "noob")
+        self.assertTrue(ok_last)
+        out_last = buf_last.getvalue()
+        self.assertIn("ls -la", out_last)
+        self.assertIn("Piece by piece", out_last)
+
+        with mock.patch.object(vernux.shutil, "which", return_value="/usr/bin/ifconfig"):
+            buf_pat = io.StringIO()
+            with redirect_stdout(buf_pat):
+                ok_pat = vernux.handle_explain("show my ip", "noob", session=sess)
+        self.assertTrue(ok_pat)
+        self.assertIn("ifconfig | grep 'inet '", buf_pat.getvalue())
+
+        # Natural learning mode switching in REPL ('teach me' -> learner, 'simple mode' -> noob)
+        with mock.patch("builtins.input", side_effect=["teach me", "simple mode", "exit"]), \
+             mock.patch.object(vernux, "set_value") as mock_set, \
+             mock.patch.object(vernux, "load_profile", return_value={"brand": "generic"}), \
+             mock.patch.object(vernux, "get_session", return_value=sess):
+            buf_repl = io.StringIO()
+            with redirect_stdout(buf_repl):
+                vernux.repl("noob")
+        self.assertEqual([c.args for c in mock_set.call_args_list], [("mode", "learner"), ("mode", "noob")])
+        self.assertIn("LEARNER", buf_repl.getvalue())
+        self.assertIn("Simple English mode active", buf_repl.getvalue())
 
 
 if __name__ == "__main__":

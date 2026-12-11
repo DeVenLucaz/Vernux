@@ -679,22 +679,25 @@ def _library_lookup(cmd: str) -> dict | None:
     synopsis  = entry.get("synopsis", key)
     category  = entry.get("category", "other")
 
-    if not short and not examples:
+    if not short and not examples and not entry.get("noob"):
         return None
 
-    # Synthesize mode-aware descriptions from the single description
-    noob_desc    = short or desc[:120]
-    learner_desc = desc[:280] if desc else short
-    pro_desc     = short[:100] if short else desc[:80]
+    # Use pre-authored mode descriptions from tldr-pages when present; synthesize fallback otherwise
+    noob_desc    = entry.get("noob") or short or desc[:120]
+    learner_desc = entry.get("learner") or (desc[:280] if desc else short)
+    pro_desc     = entry.get("pro") or (short[:100] if short else desc[:80])
+    source_label = entry.get("source", "Linux Command Library")
 
     return {
-        "synopsis": synopsis,
-        "category": category,
-        "noob":     noob_desc,
-        "learner":  learner_desc,
-        "pro":      pro_desc,
-        "examples": examples[:5],
-        "_source":  "library",   # internal tag for display
+        "synopsis":      synopsis,
+        "category":      category,
+        "noob":          noob_desc,
+        "learner":       learner_desc,
+        "pro":           pro_desc,
+        "examples":      examples[:5],
+        "_source":       "library",   # internal tag for display
+        "_source_label": source_label,
+        "more_url":      entry.get("more_url", ""),
     }
 
 
@@ -715,35 +718,45 @@ def lookup(cmd: str) -> dict | None:
 
 def _format_entry(cmd: str, entry: dict, mode: str) -> str:
     """Format a command entry for terminal output, mode-aware."""
-    desc     = entry.get(mode, entry.get("learner", ""))
-    synopsis = entry.get("synopsis", cmd)
-    examples = entry.get("examples", [])
-    category = entry.get("category", "")
-    source   = entry.get("_source", "")
+    desc         = entry.get(mode, entry.get("learner", ""))
+    synopsis     = entry.get("synopsis", cmd)
+    examples     = entry.get("examples", [])
+    category     = entry.get("category", "")
+    source       = entry.get("_source", "")
+    source_label = entry.get("_source_label", "Linux Command Library")
+    more_url     = entry.get("more_url", "")
 
     # Source badge — only shown for library entries
-    src_tag = "  [Linux Command Library]\n" if source == "library" else ""
+    src_tag = f"  [{source_label}]\n" if source == "library" else ""
+    desc_lines = [f"  {line}" if line else "" for line in str(desc).splitlines()] or [f"  {desc}"]
 
     if mode == "noob":
         lines = [
             f"  📖  {cmd.upper()}",
             "",
-            f"  {desc}",
+            *desc_lines,
         ]
-        if examples:
-            lines += ["", f"  Example:  {examples[0]}"]
+        if examples and "for example" not in str(desc).lower():
+            lines += ["", "  Examples:"]
+            for ex in examples[:2]:
+                lines.append(f"    {ex}")
+        if src_tag.strip():
+            lines += ["", f"  {src_tag.strip()}"]
+        lines += ["", "  Tip: type 'explain last' after running anything, or 'learn mode' to see commands as you go."]
 
     elif mode == "learner":
         lines = [
             f"  📖  {cmd.upper()}  —  {synopsis}",
             f"  Category: {category}",
             "",
-            f"  {desc}",
+            *desc_lines,
         ]
-        if examples:
+        if examples and not any(ex in str(desc) for ex in examples[:2]):
             lines += ["", "  Examples:"]
             for ex in examples[:3]:
                 lines.append(f"    $ {ex}")
+        if more_url:
+            lines += ["", f"  Docs: {more_url}"]
         if src_tag.strip():
             lines += ["", f"  {src_tag.strip()}"]
 

@@ -6,7 +6,9 @@
 import json
 import os
 import re
+from collections import defaultdict
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -78,6 +80,91 @@ FILLER_NOUNS = {
 # Pattern loader
 # ---------------------------------------------------------------------------
 _PATTERNS_CACHE: list[dict] | None = None
+_PLACEHOLDER_RE = re.compile(r"\{\w+\}")
+_INDEX_KEY: tuple[int, int] | None = None
+_COMPILED_PATTERNS: list[tuple[dict, bool, list[tuple[list[str], list[str], int, bool]]]] = []
+_TOKEN_INDEX: dict[str, set[int]] = defaultdict(set)
+_VOCAB_BIGRAMS: dict[str, set[str]] = defaultdict(set)
+_FUZZY_VOCAB_CACHE: dict[str, tuple[str, ...]] = {}
+
+
+def _compile_trigger(trigger: str, is_id: bool = False) -> tuple[list[str], list[str], int, bool] | None:
+    raw_parts = trigger.lower().split()
+    slots = sum(1 for t in raw_parts if t.startswith("{") and t.endswith("}"))
+    literal_tokens = [
+        t for t in raw_parts
+        if not (t.startswith("{") and t.endswith("}")) and t not in STOP_WORDS
+    ]
+    if not literal_tokens:
+        return None
+    return literal_tokens, [SYNONYMS.get(t, t) for t in literal_tokens], slots, is_id
+
+
+def _ensure_index(patterns: list[dict]):
+    """Build or refresh pre-tokenized triggers and inverted token/vocab-bigram indexes."""
+    global _INDEX_KEY, _COMPILED_PATTERNS, _TOKEN_INDEX, _VOCAB_BIGRAMS
+    key = (id(patterns), len(patterns))
+    if _INDEX_KEY == key:
+        return
+
+    compiled = []
+    tok_idx: dict[str, set[int]] = defaultdict(set)
+
+    for idx, p in enumerate(patterns):
+        has_ph = bool(_PLACEHOLDER_RE.search(p.get("command", "")))
+        trigs = []
+        for t in p.get("triggers", []):
+            ct = _compile_trigger(t, is_id=False)
+            if ct:
+                trigs.append(ct)
+        pid_ct = _compile_trigger(p.get("id", "").replace("_", " "), is_id=True)
+        if pid_ct:
+            trigs.append(pid_ct)
+
+        for literal_tokens, norm_trig, _, _ in trigs:
+            for tok in set(literal_tokens) | set(norm_trig):
+                tok_idx[tok].add(idx)
+
+        compiled.append((p, has_ph, trigs))
+
+    vocab_bg: dict[str, set[str]] = defaultdict(set)
+    for tok in tok_idx:
+        if len(tok) >= 2:
+            for i in range(len(tok) - 1):
+                vocab_bg[tok[i:i + 2]].add(tok)
+
+    _COMPILED_PATTERNS = compiled
+    _TOKEN_INDEX = tok_idx
+    _VOCAB_BIGRAMS = vocab_bg
+    _FUZZY_VOCAB_CACHE.clear()
+    _INDEX_KEY = key
+
+
+def _matching_vocab_tokens(tok: str) -> tuple[str, ...]:
+    """Return index vocabulary tokens equal to or fuzzy-similar (>=0.8) to tok."""
+    cached = _FUZZY_VOCAB_CACHE.get(tok)
+    if cached is not None:
+        return cached
+    hits = set()
+    if tok in _TOKEN_INDEX:
+        hits.add(tok)
+    lt = len(tok)
+    if lt >= 3:
+        cand_words = set()
+        for i in range(lt - 1):
+            cand_words.update(_VOCAB_BIGRAMS.get(tok[i:i + 2], ()))
+        for w in cand_words:
+            if w in hits:
+                continue
+            lw = len(w)
+            if 5 * (lt if lt < lw else lw) < 2 * (lt + lw):
+                continue
+            if _fuzzy_ratio(tok, w) >= 0.8:
+                hits.add(w)
+    res = tuple(hits)
+    if len(_FUZZY_VOCAB_CACHE) < 4096:
+        _FUZZY_VOCAB_CACHE[tok] = res
+    return res
 
 
 def load_patterns(force_reload: bool = False) -> list[dict]:
@@ -85,13 +172,14 @@ def load_patterns(force_reload: bool = False) -> list[dict]:
     Load patterns from data/patterns.json.
     Cached in memory after first load.
     """
-    global _PATTERNS_CACHE
+    global _PATTERNS_CACHE, _INDEX_KEY
     if _PATTERNS_CACHE is not None and not force_reload:
         return _PATTERNS_CACHE
 
     path = os.path.abspath(PATTERNS_FILE)
     if not os.path.exists(path):
         _PATTERNS_CACHE = []
+        _INDEX_KEY = None
         return _PATTERNS_CACHE
 
     try:
@@ -101,6 +189,7 @@ def load_patterns(force_reload: bool = False) -> list[dict]:
     except (json.JSONDecodeError, IOError):
         _PATTERNS_CACHE = []
 
+    _INDEX_KEY = None
     return _PATTERNS_CACHE
 
 
@@ -128,6 +217,17 @@ def _normalize_tokens(tokens: list[str]) -> list[str]:
 # Scoring
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=8192)
+def _fuzzy_ratio(a: str, b: str) -> float:
+    """Fast length-bounded fuzzy similarity ratio in [0.0, 1.0]."""
+    la, lb = len(a), len(b)
+    if 5 * (la if la < lb else lb) < 2 * (la + lb):
+        return 0.0
+    if set(a).isdisjoint(b):
+        return 0.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
 def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: int = 0) -> tuple[float, int]:
     """Compute (overlap_score, matched_token_count) with optional {placeholder} slot credit."""
     if not trigger_tokens or not keywords:
@@ -141,10 +241,7 @@ def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: in
             matched += 1.0
             hits += 1
             continue
-        best_fuzzy = max(
-            (SequenceMatcher(None, kw, tt).ratio() for tt in trigger_tokens),
-            default=0.0
-        )
+        best_fuzzy = max((_fuzzy_ratio(kw, tt) for tt in trigger_tokens), default=0.0)
         if best_fuzzy >= 0.8:
             matched += best_fuzzy * 0.8
             hits += 1
@@ -159,31 +256,16 @@ def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: in
     return matched / denominator, hits
 
 
-def _token_overlap_score(keywords: list[str], trigger: str, has_placeholders: bool = True) -> float:
-    """
-    Score how well user keywords match a trigger phrase.
-    Combines literal token overlap, {placeholder} slot awareness, fuzzy typos,
-    and deterministic synonym normalization.
-    """
-    if not keywords or not trigger:
-        return 0.0
-
-    raw_parts = trigger.lower().split()
-    slots = sum(1 for t in raw_parts if t.startswith("{") and t.endswith("}"))
-    literal_tokens = [
-        t for t in raw_parts
-        if not (t.startswith("{") and t.endswith("}")) and t not in STOP_WORDS
-    ]
-    if not literal_tokens:
-        return 0.0
-
-    # Exact keyword-sequence match beats partial/synonym overlaps cleanly
+def _score_compiled_trigger(
+    keywords: list[str], norm_kw: list[str],
+    literal_tokens: list[str], norm_trig: list[str],
+    slots: int, has_placeholders: bool,
+) -> float:
+    """Score pre-tokenized keywords against pre-tokenized trigger data."""
     if keywords == literal_tokens and slots == 0:
         return 1.0
 
     raw_score, raw_hits = _score_tokens(keywords, literal_tokens, slots)
-    norm_kw = _normalize_tokens(keywords)
-    norm_trig = _normalize_tokens(literal_tokens)
     norm_score, norm_hits = _score_tokens(norm_kw, norm_trig, slots)
     norm_score *= 0.95
 
@@ -193,6 +275,25 @@ def _token_overlap_score(keywords: list[str], trigger: str, has_placeholders: bo
     if not has_placeholders and slots == 0 and len(literal_tokens) >= 2 and len(keywords) >= 2 and best_hits <= 1:
         score *= 0.65
     return score
+
+
+def _token_overlap_score(keywords: list[str], trigger: str, has_placeholders: bool = True) -> float:
+    """
+    Score how well user keywords match a trigger phrase.
+    Combines literal token overlap, {placeholder} slot awareness, fuzzy typos,
+    and deterministic synonym normalization.
+    """
+    if not keywords or not trigger:
+        return 0.0
+
+    ct = _compile_trigger(trigger)
+    if not ct:
+        return 0.0
+    literal_tokens, norm_trig, slots, _ = ct
+    return _score_compiled_trigger(
+        keywords, _normalize_tokens(keywords),
+        literal_tokens, norm_trig, slots, has_placeholders,
+    )
 
 
 def score_pattern(keywords: list[str], pattern: dict) -> float:
@@ -339,12 +440,27 @@ def match(user_input: str) -> dict:
             "candidates": []
         }
 
-    # Score all patterns
+    _ensure_index(patterns)
+    norm_kw = _normalize_tokens(keywords)
+    candidate_indices: set[int] = set()
+    for tok in set(keywords) | set(norm_kw):
+        for vtok in _matching_vocab_tokens(tok):
+            candidate_indices.update(_TOKEN_INDEX.get(vtok, ()))
+
+    # Score candidate patterns using precomputed trigger tokens
     scored = []
-    for p in patterns:
-        s = score_pattern(keywords, p)
-        if s > 0:
-            scored.append((s, p))
+    for idx in candidate_indices:
+        p, has_ph, trigs = _COMPILED_PATTERNS[idx]
+        best = 0.0
+        for literal_tokens, norm_trig, slots, is_id in trigs:
+            s = _score_compiled_trigger(keywords, norm_kw, literal_tokens, norm_trig, slots, has_ph)
+            if is_id:
+                s *= 0.9
+            if s > best:
+                best = s
+        s_rounded = round(best, 3)
+        if s_rounded > 0:
+            scored.append((s_rounded, p))
 
     # Sort descending
     scored.sort(key=lambda x: x[0], reverse=True)

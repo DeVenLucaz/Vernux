@@ -586,7 +586,7 @@ def build_seed_patterns() -> list:
         },
         {
             "id": "install_ffmpeg",
-            "triggers": ["install ffmpeg", "get ffmpeg", "convert video", "video tool"],
+            "triggers": ["install ffmpeg", "get ffmpeg", "video tool"],
             "command": "pkg install ffmpeg -y",
             "description_noob": "I'll install FFmpeg — a powerful tool for working with video and audio files.",
             "description_learner": "Termux package is 'ffmpeg' not 'ffmpeg4'. Includes full codec support.",

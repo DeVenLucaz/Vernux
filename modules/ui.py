@@ -227,6 +227,57 @@ def _translate_stdout_noob(stdout: str, command: str) -> str:
             return "  📝 You have unsaved changes. Run 'save my work' to commit them."
         return "  " + "\n  ".join(lines[:4])
 
+    # ifconfig / ip output (network & IP address)
+    if cmd in ("ifconfig", "ip"):
+        ips = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("inet "):
+                parts = stripped.split()
+                if len(parts) >= 2:
+                    addr = parts[1].split("/")[0]
+                    if addr.startswith("addr:"):
+                        addr = addr[5:]
+                    ips.append(addr)
+        non_loopback = [ip for ip in ips if not ip.startswith("127.")]
+        chosen = non_loopback or ips
+        if chosen:
+            return "  🌐 Your IP address(es): " + ", ".join(chosen)
+        return "  No active IPv4 address found."
+
+    # du output (folder/file sizes)
+    if cmd == "du":
+        shown = lines[:8]
+        out = "  📊 Sizes:\n" + "\n".join(f"  {l}" for l in shown)
+        if len(lines) > 8:
+            out += f"\n  … ({len(lines)-8} more items)"
+        return out
+
+    # grep output (text search in files)
+    if cmd == "grep":
+        shown = lines[:6]
+        out = f"  🔎 Found {len(lines)} match(es):\n" + "\n".join(f"  {l}" for l in shown)
+        if len(lines) > 6:
+            out += f"\n  … ({len(lines)-6} more matches)"
+        return out
+
+    # find output (file search)
+    if cmd == "find":
+        shown = lines[:8]
+        out = f"  📁 Found {len(lines)} item(s):\n" + "\n".join(f"  {l}" for l in shown)
+        if len(lines) > 8:
+            out += f"\n  … ({len(lines)-8} more items)"
+        return out
+
+    # ps output (running processes)
+    if cmd == "ps":
+        proc_lines = [l for l in lines[1:] if l.strip()] if len(lines) > 1 else lines
+        shown = proc_lines[:6]
+        out = f"  ⚙️  {len(proc_lines)} running process(es):\n" + "\n".join(f"  {l}" for l in shown)
+        if len(proc_lines) > 6:
+            out += f"\n  … ({len(proc_lines)-6} more)"
+        return out
+
     # Default: show first 5 lines with indent, note if truncated
     if len(lines) <= 6:
         return "\n".join(f"  {l}" for l in lines)

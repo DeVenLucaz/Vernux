@@ -144,6 +144,10 @@
         "where am i",
         "current directory",
         "what folder am i in",
+        "current location",
+        "which folder",
+        "what directory",
+        "my location",
         "show path",
         "pwd"
       ],
@@ -298,7 +302,6 @@
         "storage space",
         "storage remaining",
         "storage left",
-        "storage usage",
         "how much storage",
         "storage have left",
         "disk space",
@@ -663,7 +666,6 @@
       "triggers": [
         "install ffmpeg",
         "get ffmpeg",
-        "convert video",
         "video tool"
       ],
       "command": "pkg install ffmpeg -y",
@@ -1021,11 +1023,11 @@
         "what is my ip",
         "ip address"
       ],
-      "command": "ip addr show | grep 'inet '",
+      "command": "ifconfig | grep 'inet '",
       "description_noob": "I'll show your device's IP addresses on the local network.",
-      "description_learner": "ip addr show displays network interfaces. We grep for 'inet ' to show only IPv4 addresses.",
-      "description_pro": "ip addr show | grep 'inet '",
-      "example": "ip addr show | grep 'inet '",
+      "description_learner": "ifconfig displays network interfaces in Termux. We grep for 'inet ' to show IPv4 addresses.",
+      "description_pro": "ifconfig | grep 'inet '",
+      "example": "ifconfig | grep 'inet '",
       "safety": "green",
       "reversible": true,
       "undo": null,
@@ -1079,36 +1081,12 @@
       "source_credit": "vernux"
     },
     {
-      "id": "check_termux_wake_lock",
-      "triggers": [
-        "keep termux awake",
-        "wake lock",
-        "prevent termux killing",
-        "termux wake lock",
-        "stop termux sleeping"
-      ],
-      "command": "termux-wake-lock",
-      "description_noob": "I'll tell Android to keep Termux running even when your screen turns off.",
-      "description_learner": "termux-wake-lock prevents Android from killing Termux in the background. Needs termux-api installed.",
-      "description_pro": "termux-wake-lock",
-      "example": "termux-wake-lock",
-      "safety": "green",
-      "reversible": true,
-      "undo": "termux-wake-unlock",
-      "requires": [
-        "termux-api"
-      ],
-      "category": "android",
-      "source_credit": "vernux"
-    },
-    {
       "id": "show_big_files",
       "triggers": [
         "find big files",
         "large files",
         "biggest files",
         "what is using space",
-        "disk usage",
         "most storage",
         "find large files",
         "largest files",
@@ -1357,7 +1335,11 @@
         "export requirements",
         "save requirements",
         "pip freeze",
-        "requirements txt"
+        "requirements txt",
+        "create requirements file",
+        "generate requirements",
+        "save dependencies",
+        "freeze packages"
       ],
       "command": "pip freeze > requirements.txt",
       "description_noob": "I'll save a list of all your Python packages to a file so others can install the same ones.",
@@ -1468,7 +1450,6 @@
       "triggers": [
         "npm start",
         "npm run",
-        "run node script",
         "start node server",
         "npm run start"
       ],
@@ -1685,7 +1666,9 @@
       "safety": "green",
       "reversible": true,
       "undo": null,
-      "requires": [],
+      "requires": [
+        "iproute2"
+      ],
       "category": "network",
       "source_credit": "vernux"
     },
@@ -1698,11 +1681,11 @@
         "ip address list",
         "ifconfig"
       ],
-      "command": "ip addr show",
+      "command": "ifconfig",
       "description_noob": "I'll show all your network connections and their IP addresses.",
-      "description_learner": "ip addr show lists all network interfaces. inet = IPv4, inet6 = IPv6. Look for wlan0 for WiFi.",
-      "description_pro": "ip addr show",
-      "example": "ip addr show",
+      "description_learner": "ifconfig lists network interfaces in Termux. Look for wlan0 for WiFi and inet for your IPv4 address.",
+      "description_pro": "ifconfig",
+      "example": "ifconfig",
       "safety": "green",
       "reversible": true,
       "undo": null,
@@ -1761,8 +1744,7 @@
         "environment variables",
         "show env",
         "env variables",
-        "printenv",
-        "show path"
+        "printenv"
       ],
       "command": "env",
       "description_noob": "I'll show all the environment settings that your programs can see.",
@@ -1863,10 +1845,14 @@
       "id": "termux_wake_lock",
       "triggers": [
         "keep termux running",
+        "keep termux awake",
         "wake lock",
         "prevent kill",
+        "prevent termux killing",
+        "termux wake lock",
         "keep alive",
-        "screen off termux"
+        "screen off termux",
+        "stop termux sleeping"
       ],
       "command": "termux-wake-lock",
       "description_noob": "I'll tell Android to keep Termux running even when your screen turns off \u2014 important for long tasks.",
@@ -2190,11 +2176,11 @@
         "which command",
         "where is"
       ],
-      "command": "which {command}",
+      "command": "command -v {command}",
       "description_noob": "I'll check if that tool is installed and show you where it's located.",
-      "description_learner": "which shows the path of an executable. Exit code 0 = found, 1 = not found. command -v is more portable.",
-      "description_pro": "which {command}",
-      "example": "which python3",
+      "description_learner": "command -v checks whether a command exists on PATH and prints its location. Works in every shell without installing 'which'.",
+      "description_pro": "command -v {command}",
+      "example": "command -v python3",
       "safety": "green",
       "reversible": true,
       "undo": null,
@@ -2391,27 +2377,6 @@
         "nano"
       ],
       "category": "shell",
-      "source_credit": "vernux"
-    },
-    {
-      "id": "print_working_dir",
-      "triggers": [
-        "where am i",
-        "current location",
-        "which folder",
-        "what directory",
-        "my location"
-      ],
-      "command": "pwd",
-      "description_noob": "I'll show you exactly which folder you're currently in.",
-      "description_learner": "pwd = print working directory. Always run this if you're unsure where you are.",
-      "description_pro": "pwd",
-      "example": "pwd",
-      "safety": "green",
-      "reversible": true,
-      "undo": null,
-      "requires": [],
-      "category": "navigation",
       "source_credit": "vernux"
     },
     {
@@ -2768,28 +2733,6 @@
       "source_credit": "vernux"
     },
     {
-      "id": "create_requirements",
-      "triggers": [
-        "create requirements file",
-        "generate requirements",
-        "save dependencies",
-        "freeze packages"
-      ],
-      "command": "pip freeze > requirements.txt",
-      "description_noob": "I'll save a list of all your Python packages so others can install them.",
-      "description_learner": "pip freeze outputs installed packages in requirements format. Redirect to requirements.txt to save.",
-      "description_pro": "pip freeze > requirements.txt",
-      "example": "pip freeze > requirements.txt",
-      "safety": "green",
-      "reversible": true,
-      "undo": "rm requirements.txt",
-      "requires": [
-        "python3"
-      ],
-      "category": "programming",
-      "source_credit": "vernux"
-    },
-    {
       "id": "run_flask",
       "triggers": [
         "run flask",
@@ -3043,8 +2986,7 @@
       "id": "install_php",
       "triggers": [
         "install php",
-        "php programming",
-        "php server"
+        "php programming"
       ],
       "command": "pkg install php -y",
       "description_noob": "I'll install PHP \u2014 a popular language for building websites.",

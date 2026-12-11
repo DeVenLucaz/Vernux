@@ -22,10 +22,10 @@ from modules.safety         import (
     requires_pattern_confirmation,
 )
 from modules.executor       import run, run_interactive, resolve_new_cwd, fill_params
-from modules.mode           import get_mode, get_description, format_pre_run, format_result
+from modules.mode           import get_mode, get_description, format_pre_run, format_result, _build_command_parts
 from modules.doctor         import run_all_checks, run_quick_checks
 from modules.explainer      import explain, search_commands, library_available, library_size, list_categories, lookup as lib_lookup
-from modules.packages       import resolve_name, get_install_advice, format_install_advice
+from modules.packages       import resolve_name, get_install_advice, format_install_advice, is_installed as pkg_is_installed
 from modules.reality_bridge import explain_scenario
 from modules.context        import get_session
 from modules.recipes        import match_recipe, suggest_recipes, run_recipe, load_recipes
@@ -86,18 +86,57 @@ def first_run_setup():
 # ---------------------------------------------------------------------------
 # Explain handler
 # ---------------------------------------------------------------------------
-def handle_explain(args_str: str, mode: str) -> bool:
+def handle_explain_last(session, mode: str) -> bool:
+    """Explain the most recently executed command in this session."""
+    history = getattr(session, "command_history", [])
+    if not history:
+        print(f"\n  {ui.GRAY}No command has run in this session yet.{ui.RESET}")
+        print(f"  {ui.GRAY}Try typing a task like 'files' or 'space', or type 'explain <command>'.{ui.RESET}\n")
+        return False
+
+    raw_in, real_cmd, exit_code = history[-1]
+    print(f"\n  {ui.BOLD}📖  LAST COMMAND EXPLAINED{ui.RESET}")
+    if raw_in and raw_in != real_cmd:
+        print(f"  {ui.GRAY}You typed:{ui.RESET}  {raw_in}")
+    print(f"  {ui.GRAY}Real cmd :{ui.RESET}  {ui.CYAN}{real_cmd}{ui.RESET}")
+    status = f"{ui.GREEN}succeeded (exit 0){ui.RESET}" if exit_code == 0 else f"{ui.YELLOW}exited with {exit_code}{ui.RESET}"
+    print(f"  {ui.GRAY}Outcome  :{ui.RESET}  {status}")
+
+    parts = _build_command_parts(real_cmd)
+    if parts:
+        print(f"\n  {ui.BOLD}Piece by piece:{ui.RESET}")
+        for part in parts[:8]:
+            print(f"    {ui.CYAN}{part['token']:<16}{ui.RESET} {part['meaning']}")
+
+    base_cmd = real_cmd.strip().split()[0].split("/")[-1] if real_cmd.strip() else ""
+    if base_cmd:
+        entry = lib_lookup(base_cmd)
+        if entry:
+            summary = entry.get("noob" if mode == "noob" else "learner", entry.get("short", ""))
+            first_line = str(summary).splitlines()[0] if summary else ""
+            if first_line:
+                print(f"\n  {ui.BOLD}About '{base_cmd}':{ui.RESET} {first_line}")
+        print(f"  {ui.GRAY}Tip: type 'explain {base_cmd}' for examples, or 'learn mode' to see commands every time.{ui.RESET}")
+    print()
+    return True
+
+
+def handle_explain(args_str: str, mode: str, session=None) -> bool:
     """
     Explain a command or search the offline knowledge base.
-    Priority: COMMAND_DICT -> library.json -> close-match search.
+    Priority: explain last -> COMMAND_DICT -> library.json -> close-match search -> pattern task match.
     Returns True if a command explanation or search result was found.
     """
     cmd = args_str.strip()
     if not cmd:
         lib_count = library_size()
         hint = f" ({lib_count} commands in library)" if lib_count else ""
-        print(f"\n  {ui.YELLOW}Usage: explain <command>{ui.RESET}{hint}\n")
+        print(f"\n  {ui.YELLOW}Usage: explain <command or phrase>{ui.RESET}{hint}")
+        print(f"  {ui.GRAY}Or type 'explain last' for your last command, or 'learn mode' to learn as you go.{ui.RESET}\n")
         return False
+
+    if cmd.lower() in ("last", "that", "previous", "prev", "last command"):
+        return handle_explain_last(session or get_session(), mode)
 
     # Search mode — keyword search across dict + library
     search_m = re.match(r"^search\s+(.+)$", cmd, re.IGNORECASE)
@@ -134,6 +173,27 @@ def handle_explain(args_str: str, mode: str) -> bool:
         for name, desc in close[:5]:
             print(f"  {ui.CYAN}▸{ui.RESET}  {ui.BOLD}{name:<22}{ui.RESET} {ui.GRAY}{desc[:60]}{ui.RESET}")
         print(f"\n  {ui.GRAY}Try: explain {close[0][0]}{ui.RESET}\n")
+        return True
+
+    # Step 3: plain-English task match — show what Vernux command performs it
+    pat_res = match(cmd)
+    if pat_res.get("found"):
+        pat = pat_res["pattern"]
+        active_sess = session or get_session()
+        real_cmd, _, _ = _prepare_pattern_command(cmd, pat, pat_res.get("params", {}), active_sess.get_cwd())
+        if not real_cmd:
+            real_cmd = pat.get("command", "")
+        desc = get_description(pat, mode)
+        print(f"\n  {ui.BOLD}📖  HOW VERNUX DOES '{cmd.upper()}'{ui.RESET}")
+        if desc:
+            print(f"  {desc}")
+        print(f"  {ui.GRAY}Command:{ui.RESET}  {ui.CYAN}{real_cmd}{ui.RESET}")
+        parts = _build_command_parts(real_cmd)
+        if parts:
+            print(f"\n  {ui.BOLD}Piece by piece:{ui.RESET}")
+            for part in parts[:8]:
+                print(f"    {ui.CYAN}{part['token']:<16}{ui.RESET} {part['meaning']}")
+        print()
         return True
 
     # Final fallback — show the not-found message
@@ -461,7 +521,41 @@ def _prepare_pattern_command(user_input: str, pattern: dict,
         else:
             safe_params[k] = s
 
+    if pattern.get("id") in ("show_ip_address", "show_network_interfaces") and raw_cmd.startswith("ifconfig"):
+        if not shutil.which("ifconfig") and shutil.which("ip"):
+            raw_cmd = raw_cmd.replace("ifconfig", "ip addr show", 1)
+
     return fill_params(raw_cmd, safe_params), updated, None
+
+
+_REQUIRE_BINARY_MAP = {
+    "termux-api": "termux-battery-status",
+    "iproute2": "ss",
+    "openssh": "ssh",
+    "nodejs": "node",
+    "openjdk-21": "java",
+    "mariadb": "mysqld",
+}
+
+
+def _check_pattern_requires(pattern: dict, mode: str) -> bool:
+    """Ensure required Termux packages exist before running a matched command."""
+    reqs = pattern.get("requires", [])
+    if not reqs:
+        return True
+    for req in reqs:
+        bin_name = _REQUIRE_BINARY_MAP.get(req, req)
+        if _resolve_executable(bin_name) or pkg_is_installed(req):
+            continue
+        print(f"\n  {ui.YELLOW}⚠  This requires '{req}', which isn't installed yet.{ui.RESET}")
+        if sys.stdin.isatty() and ui.confirm(f"Install '{req}' now?"):
+            code = run_interactive(f"pkg install {shlex.quote(req)} -y")
+            if code == 0:
+                ui.print_success(f"Installed '{req}'.", mode)
+                continue
+        ui.print_info(f"You can install it anytime by typing: install {req}")
+        return False
+    return True
 
 
 def _execute_matched_pattern(pattern: dict, params: dict, user_input: str,
@@ -484,6 +578,8 @@ def _execute_matched_pattern(pattern: dict, params: dict, user_input: str,
         command, should_continue = _apply_package_intelligence(user_input, command, resolved_params, mode)
         if not should_continue:
             return
+    if not _check_pattern_requires(pattern, mode):
+        return
     safety = classify(command, session.to_safety_context())
     level  = safety["level"]
     if safety["hard_stop"]:
@@ -523,7 +619,12 @@ def _execute_matched_pattern(pattern: dict, params: dict, user_input: str,
     except ValueError:
         cmd_head = ""
 
-    if sys.stdin.isatty() and (cmd_head in _INTERACTIVE_COMMANDS or command.strip() in ("python3", "python")):
+    if sys.stdin.isatty() and (
+        cmd_head in _INTERACTIVE_COMMANDS
+        or cmd_head in ("watch", "tsu", "nethogs")
+        or "nethogs" in command
+        or command.strip() in ("python3", "python")
+    ):
         code = run_interactive(command, cwd=session.get_cwd())
         exec_result = {"stdout": "", "stderr": "", "exit_code": code, "translated_error": "", "timed_out": False}
     else:
@@ -870,7 +971,9 @@ def print_help(mode: str):
     print()
     print(f"  {ui.BOLD}Commands:{ui.RESET}")
     for cmd, desc in [
-        ("vernux doctor",        "health check (20 checks)"),
+        ("explain <cmd>",         "explain any command, phrase, or 'explain last'"),
+        ("learn mode / teach me", "show every real command + breakdown before running"),
+        ("vernux doctor",         "health check (20 checks)"),
         ("vernux update",        "update VERNUX + offline data"),
         ("vernux stats",         "session summary"),
         ("vernux explain <cmd>", "explain any command"),
@@ -982,7 +1085,7 @@ def handle_cli_args(args: list) -> bool:
         return True
 
     if cmd == "explain":
-        handle_explain(" ".join(args[1:]), config_get("mode", "learner"))
+        handle_explain(" ".join(args[1:]), config_get("mode", "noob"))
         return True
 
     if cmd == "recipes":
@@ -1265,7 +1368,8 @@ def _handle_builtin_cd(arg: str, session) -> int:
             os.chdir(candidate)
         except OSError:
             pass
-        session.last_exit_code = 0
+        cd_cmd = f"cd {target_raw}".strip() if target_raw else "cd"
+        session.log_command(cd_cmd, cd_cmd, 0)
         return 0
 
     ui.print_error(f"No such directory: {target_raw}")
@@ -1407,18 +1511,43 @@ def repl(mode: str):
             handle_library(args_part, mode)
             continue
 
+        if lower in ("explain", "explain last", "explain that", "what command ran", "what did that run", "show last command"):
+            if lower == "explain":
+                handle_explain("", mode, session=session)
+            else:
+                handle_explain_last(session, mode)
+            continue
+
         # Inline explain (let 'what is ...' action questions like 'what is my ip' go through process_match)
         ex_m = re.match(r"^explain\s+(.+)$", lower)
         if ex_m:
-            handle_explain(ex_m.group(1), mode)
+            handle_explain(ex_m.group(1), mode, session=session)
             continue
 
-        # Mode switch
-        sw = re.match(r"^(switch|change)\s+mode\s+(noob|learner|pro)$", lower)
-        if sw:
-            mode = sw.group(2)
+        # Mode switch (explicit or beginner-friendly phrasing)
+        _natural_mode_map = {
+            "teach me": "learner",
+            "i want to learn": "learner",
+            "learn mode": "learner",
+            "learning mode": "learner",
+            "learner mode": "learner",
+            "noob mode": "noob",
+            "simple mode": "noob",
+            "beginner mode": "noob",
+            "pro mode": "pro",
+            "expert mode": "pro",
+        }
+        sw = re.match(r"^(switch|change|use|set)\s+(?:to\s+)?(?:mode\s+)?(noob|learner|pro)(?:\s+mode)?$", lower)
+        new_mode = sw.group(2) if sw else _natural_mode_map.get(lower)
+        if new_mode:
+            mode = new_mode
             set_value("mode", mode)
             ui.print_success(f"Switched to {mode.upper()} mode.", mode)
+            if mode == "learner":
+                print(f"  {ui.GRAY}From now on, you will see the real command and what each part means.{ui.RESET}")
+                print(f"  {ui.GRAY}Type 'explain last' anytime or 'simple mode' to go back.{ui.RESET}\n")
+            elif mode == "noob":
+                print(f"  {ui.GRAY}Simple English mode active. Type 'explain last' or 'teach me' anytime to learn.{ui.RESET}\n")
             continue
 
         route, payload = classify_shell_input(user_input, cwd=session.get_cwd())
