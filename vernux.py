@@ -16,8 +16,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from modules                import VERSION, PHASE_NAME
 from modules.config         import load_config, save_config, get as config_get, set_value
 from modules.device         import load_profile, build_profile
-from modules.matcher        import match, load_patterns
-from modules.safety         import classify, requires_confirmation, requires_explicit_yes
+from modules.matcher        import match, load_patterns, extract_params
+from modules.safety         import (
+    classify, requires_confirmation, requires_explicit_yes,
+    requires_pattern_confirmation,
+)
 from modules.executor       import run, run_interactive, resolve_new_cwd, fill_params
 from modules.mode           import get_mode, get_description, format_pre_run, format_result
 from modules.doctor         import run_all_checks, run_quick_checks
@@ -231,7 +234,9 @@ def try_question_lookup(user_input: str, mode: str, direct_only: bool = False) -
     if not topic:
         return False
 
-    candidates = [topic, topic.split()[0]] + _extract_command_tokens(user_input)
+    candidates = [topic, topic.split()[0]]
+    if not direct_only:
+        candidates += _extract_command_tokens(user_input)
     for candidate in candidates:
         if lib_lookup(candidate):
             print()
@@ -329,6 +334,68 @@ def library_auto_suggest(user_input: str, mode: str) -> bool:
 
     return False
 
+_PARAM_LABELS = {
+    "filename": "File name",
+    "file": "File or folder name",
+    "folder_name": "Folder name",
+    "folder": "Folder name",
+    "path": "Folder path",
+    "source": "Source file or folder",
+    "destination": "Destination name or path",
+    "old_name": "Current name",
+    "new_name": "New name",
+    "package": "App / package name",
+    "query": "Search term",
+    "text": "Text",
+    "url": "URL",
+    "message": "Message",
+    "branch": "Branch name",
+    "output": "Output archive name",
+    "script": "Script name",
+    "database": "Database name",
+    "command": "Command",
+    "pid": "Process ID (PID)",
+    "host": "Host or address",
+    "port": "Port number",
+    "email": "Email address",
+    "name": "Name",
+}
+
+
+def _resolve_self_copy_param(user_input: str, pattern: dict, params: dict, cwd: str) -> dict:
+    """Resolve 'this folder' / 'current folder' placeholders on cp patterns."""
+    updated = dict(params)
+    raw_cmd = pattern.get("command", "")
+    if (
+        raw_cmd.startswith("cp ")
+        and updated.get("file") == "<file>"
+        and re.search(r"\b(this|current)\s+(folder|directory|dir)\b", user_input, re.IGNORECASE)
+    ):
+        updated["file"] = os.path.normpath(cwd)
+    return updated
+
+
+def _prompt_missing_params(pattern: dict, params: dict) -> dict | None:
+    """Prompt the user interactively for any missing <placeholder> values."""
+    updated = dict(params)
+    missing_keys = [k for k, v in updated.items() if re.fullmatch(r"<\w+>", str(v))]
+    if not missing_keys:
+        return updated
+
+    for key in missing_keys:
+        label = _PARAM_LABELS.get(key, key.replace("_", " ").capitalize())
+        try:
+            val = input(f"\n  {ui.CYAN}{label}:{ui.RESET} ").strip()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return None
+        if not val:
+            ui.print_info("Cancelled.")
+            return None
+        updated[key] = val
+    return updated
+
+
 def _prepare_pattern_command(user_input: str, pattern: dict,
                              params: dict, cwd: str) -> tuple[str, dict, str | None]:
     """
@@ -338,13 +405,7 @@ def _prepare_pattern_command(user_input: str, pattern: dict,
     Returns (command, updated_params, error_message_or_none).
     """
     raw_cmd = pattern.get("command", "")
-    updated = dict(params)
-    if (
-        raw_cmd.startswith("cp ")
-        and updated.get("file") == "<file>"
-        and re.search(r"\b(this|current)\s+(folder|directory|dir)\b", user_input, re.IGNORECASE)
-    ):
-        updated["file"] = os.path.normpath(cwd)
+    updated = _resolve_self_copy_param(user_input, pattern, params, cwd)
 
     missing = [str(v) for v in updated.values() if re.fullmatch(r"<\w+>", str(v))]
     if missing:
@@ -403,6 +464,92 @@ def _prepare_pattern_command(user_input: str, pattern: dict,
     return fill_params(raw_cmd, safe_params), updated, None
 
 
+def _execute_matched_pattern(pattern: dict, params: dict, user_input: str,
+                             mode: str, session, brand: str = "") -> None:
+    """Resolve parameters, check safety, confirm if needed, and run a matched pattern."""
+    resolved_params = _resolve_self_copy_param(user_input, pattern, params, session.get_cwd())
+    if any(re.fullmatch(r"<\w+>", str(v)) for v in resolved_params.values()):
+        prompted = _prompt_missing_params(pattern, resolved_params)
+        if prompted is None:
+            return
+        resolved_params = prompted
+
+    command, resolved_params, prep_err = _prepare_pattern_command(
+        user_input, pattern, resolved_params, session.get_cwd()
+    )
+    if prep_err:
+        ui.print_info(prep_err)
+        return
+    if "pkg install" in command or "pip install" in command:
+        command, should_continue = _apply_package_intelligence(user_input, command, resolved_params, mode)
+        if not should_continue:
+            return
+    safety = classify(command, session.to_safety_context())
+    level  = safety["level"]
+    if safety["hard_stop"]:
+        ui.print_safety_warning("skull", safety["reason"])
+        print(f"  {ui.RED}This command will not run.{ui.RESET}\n")
+        return
+    display = format_pre_run(pattern, mode, resolved_params)
+    print()
+    print(f"  {display['description']}")
+    if display["show_command"]:
+        if mode == "learner" and display["command_parts"]:
+            ui.print_command_parts(command, display["command_parts"])
+        else:
+            ui.print_command(command, mode)
+    if level != "green":
+        ui.print_safety_warning(level, safety["reason"])
+    if mode == "learner" and pattern.get("undo"):
+        ui.print_info(f"Undo: {pattern['undo']}")
+    notice = build_pre_task_notice(command, brand, mode)
+    if notice:
+        print(notice)
+    if requires_pattern_confirmation(level, mode, command):
+        confirmed = ui.confirm("Run this?", require_yes=requires_explicit_yes(level))
+        if not confirmed:
+            ui.print_info("Cancelled.")
+            return
+
+    if command.strip() == "cd -":
+        code = _handle_builtin_cd("-", session)
+        session.log_command(user_input or pattern["id"], command, code)
+        if code == 0:
+            ui.print_success(f"Now in {session.get_cwd()}", mode)
+        return
+
+    try:
+        cmd_head = shlex.split(command)[0].lower() if command.strip() else ""
+    except ValueError:
+        cmd_head = ""
+
+    if sys.stdin.isatty() and (cmd_head in _INTERACTIVE_COMMANDS or command.strip() in ("python3", "python")):
+        code = run_interactive(command, cwd=session.get_cwd())
+        exec_result = {"stdout": "", "stderr": "", "exit_code": code, "translated_error": "", "timed_out": False}
+    else:
+        exec_result = run(command, cwd=session.get_cwd())
+
+    if exec_result["exit_code"] == 0:
+        cur_cwd = session.get_cwd()
+        new_cwd = resolve_new_cwd(command, cur_cwd)
+        if new_cwd != cur_cwd:
+            session.update_cwd(new_cwd)
+            try:
+                os.chdir(new_cwd)
+            except OSError:
+                pass
+        if "pkg install" in command:
+            parts = command.split()
+            if len(parts) >= 3:
+                session.track_installed(parts[2])
+    session.log_command(user_input or pattern["id"], command, exec_result["exit_code"])
+    ui.print_result(exec_result["stdout"], exec_result["stderr"],
+                    exec_result["exit_code"], mode, exec_result["translated_error"],
+                    command=command)
+    if exec_result["exit_code"] == 0 and not exec_result["stdout"].strip():
+        ui.print_success("Done.", mode)
+
+
 def process_match(user_input: str, mode: str) -> None:
     session = get_session()
     profile = load_profile()
@@ -446,67 +593,13 @@ def process_match(user_input: str, mode: str) -> None:
             print()
             return
         if result["candidates"]:
-            ui.print_did_you_mean(result["candidates"])
+            session.last_candidates = result["candidates"][:3]
+            ui.print_did_you_mean(session.last_candidates)
         else:
             tip = "try: explain <command>, library search <term>, or recipes"
             ui.print_info(f"I don't know how to do that yet. {tip}.")
         return
-    pattern = result["pattern"]
-    params  = result["params"]
-    command, params, prep_err = _prepare_pattern_command(user_input, pattern, params, session.get_cwd())
-    if prep_err:
-        ui.print_info(prep_err)
-        return
-    if "pkg install" in command or "pip install" in command:
-        command, should_continue = _apply_package_intelligence(user_input, command, params, mode)
-        if not should_continue:
-            return
-    safety = classify(command, session.to_safety_context())
-    level  = safety["level"]
-    if safety["hard_stop"]:
-        ui.print_safety_warning("skull", safety["reason"])
-        print(f"  {ui.RED}This command will not run.{ui.RESET}\n")
-        return
-    display = format_pre_run(pattern, mode, params)
-    print()
-    print(f"  {display['description']}")
-    if display["show_command"]:
-        if mode == "learner" and display["command_parts"]:
-            ui.print_command_parts(command, display["command_parts"])
-        else:
-            ui.print_command(command, mode)
-    if level != "green":
-        ui.print_safety_warning(level, safety["reason"])
-    if mode == "learner" and pattern.get("undo"):
-        ui.print_info(f"Undo: {pattern['undo']}")
-    notice = build_pre_task_notice(command, brand, mode)
-    if notice:
-        print(notice)
-    if requires_confirmation(level, mode):
-        confirmed = ui.confirm("Run this?", require_yes=requires_explicit_yes(level))
-        if not confirmed:
-            ui.print_info("Cancelled.")
-            return
-    exec_result = run(command, cwd=session.get_cwd())
-    if exec_result["exit_code"] == 0:
-        cur_cwd = session.get_cwd()
-        new_cwd = resolve_new_cwd(command, cur_cwd)
-        if new_cwd != cur_cwd:
-            session.update_cwd(new_cwd)
-            try:
-                os.chdir(new_cwd)
-            except OSError:
-                pass
-        if "pkg install" in command:
-            parts = command.split()
-            if len(parts) >= 3:
-                session.track_installed(parts[2])
-    session.log_command(user_input, command, exec_result["exit_code"])
-    ui.print_result(exec_result["stdout"], exec_result["stderr"],
-                    exec_result["exit_code"], mode, exec_result["translated_error"],
-                    command=command)
-    if exec_result["exit_code"] == 0 and not exec_result["stdout"].strip():
-        ui.print_success("Done.", mode)
+    _execute_matched_pattern(result["pattern"], result["params"], user_input, mode, session, brand)
 
 
 
@@ -766,8 +859,8 @@ def print_help(mode: str):
     print(f"  {ui.GRAY}{len(patterns)} patterns, {len(recipes)} recipes, native shell passthrough{ui.RESET}")
     print()
     print("  Say what you want in plain English OR run any real shell command:")
-    for ex in ["install python", "what is grep", "check storage",
-               "ls -la", "git status", "!bash", "push my project to github"]:
+    for ex in ["files", "space", "open downloads", "make folder myapp",
+               "go back", "open antigravity", "what is grep", "push my project to github"]:
         print(f"  {ui.GRAY}>{ui.RESET}  {ex}")
     print()
     print(f"  {ui.BOLD}Recipes:{ui.RESET}")
@@ -926,7 +1019,7 @@ _PROSE_AMBIGUOUS_CMDS = {
     "id", "kill", "cat", "zip", "unzip", "rm", "cp", "mv", "mkdir", "ls",
     "grep", "diff", "patch", "tar", "git", "pkg", "pip", "curl", "wget",
     "ping", "echo", "df", "du", "ps", "pwd", "file", "stat", "sync", "sleep",
-    "read", "write", "open", "reset", "history", "alias",
+    "read", "write", "open", "reset", "history", "alias", "ip",
 }
 _NATIVE_GIT_SUBCMDS = {
     "add", "branch", "checkout", "commit", "diff", "fetch", "init", "log",
@@ -1160,14 +1253,13 @@ def _handle_builtin_cd(arg: str, session) -> int:
     if not target_raw or target_raw == "~":
         candidate = os.path.expanduser("~")
     elif target_raw == "-":
-        candidate = prev_cwd
+        candidate = prev_cwd if prev_cwd != cur_cwd else os.path.dirname(os.path.normpath(cur_cwd))
         print(f"  {ui.GRAY}{candidate}{ui.RESET}")
     else:
         expanded = os.path.expanduser(target_raw)
         candidate = expanded if os.path.isabs(expanded) else os.path.normpath(os.path.join(cur_cwd, expanded))
 
     if os.path.isdir(candidate):
-        session._prev_cwd = cur_cwd
         session.update_cwd(candidate)
         try:
             os.chdir(candidate)
@@ -1266,6 +1358,16 @@ def repl(mode: str):
             continue
         lower = user_input.lower()
 
+        if session.last_candidates and user_input in ("1", "2", "3"):
+            idx = int(user_input) - 1
+            if idx < len(session.last_candidates):
+                chosen = session.last_candidates[idx]
+                session.last_candidates = []
+                brand = load_profile().get("brand", "")
+                _execute_matched_pattern(chosen, extract_params("", chosen), "", mode, session, brand)
+                continue
+        session.last_candidates = []
+
         if lower in ("exit", "quit", "bye", "q"):
             summary = session.get_session_summary()
             if summary["commands_run"] > 0:
@@ -1305,13 +1407,8 @@ def repl(mode: str):
             handle_library(args_part, mode)
             continue
 
-        # Inline explain
-        ex_m = (
-            re.match(r"^explain\s+(.+)$", lower) or
-            re.match(r"^what is\s+(.+)$", lower) or
-            re.match(r"^what does\s+(\S+)", lower) or
-            re.match(r"^how does\s+(\S+)", lower)
-        )
+        # Inline explain (let 'what is ...' action questions like 'what is my ip' go through process_match)
+        ex_m = re.match(r"^explain\s+(.+)$", lower)
         if ex_m:
             handle_explain(ex_m.group(1), mode)
             continue

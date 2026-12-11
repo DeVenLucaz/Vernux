@@ -539,6 +539,109 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
                 self.assertIsNotNone(err_file)
                 self.assertIn("file", err_file.lower())
 
+    def test_beginner_mobile_phrases_readonly_and_interactive_ux(self):
+        # 1. Natural everyday beginner phrases match the right commands
+        expected = [
+            ("files", "list_files"),
+            ("show my files", "list_files"),
+            ("whats in here", "list_files"),
+            ("make folder", "make_folder"),
+            ("make folder myapp", "make_folder"),
+            ("new folder myapp", "make_folder"),
+            ("find hello in files", "search_in_files"),
+            ("space", "check_storage"),
+            ("ram", "check_ram"),
+            ("battery", "termux_battery_status"),
+            ("my ip", "show_ip_address"),
+            ("wifi", "check_internet"),
+            ("go back", "go_back"),
+            ("back", "go_back"),
+            ("home", "go_home"),
+            ("open downloads", "open_downloads"),
+            ("downloads", "open_downloads"),
+            ("open camera", "open_camera"),
+            ("open phone storage", "open_sdcard"),
+            ("save my work", "git_commit"),
+            ("find large files", "show_big_files"),
+        ]
+        for query, pid in expected:
+            res = matcher.match(query)
+            self.assertTrue(res["found"], f"Expected match for {query!r}")
+            self.assertEqual(res["pattern"]["id"], pid, f"Wrong pattern for {query!r}")
+
+        # 2. Synonym action verbs (del) do not leak into filename extraction
+        del_res = matcher.match("del notes.txt")
+        self.assertTrue(del_res["found"])
+        self.assertEqual(del_res["pattern"]["id"], "delete_file")
+        self.assertEqual(del_res["params"].get("filename"), "notes.txt")
+
+        # 3. Weak stray-word overlaps don't misfire unrelated commands or zero-hit wildcard slots
+        self.assertFalse(matcher.match("clean junk")["found"])
+        self.assertFalse(matcher.match("close app")["found"])
+        self.assertNotIn("copy_file", [c["id"] for c in matcher.match("clean junk")["candidates"]])
+
+        # 4. Read-only fast-path skips [y/N] in noob mode while mutations still confirm
+        for cmd in ("ls -la", "df -h ~", "free -h", "ip addr show | grep 'inet '", "git status", "cd /sdcard/Download"):
+            self.assertTrue(safety.is_read_only_command(cmd), f"Expected read-only: {cmd!r}")
+            self.assertFalse(safety.requires_pattern_confirmation("green", "noob", cmd))
+        for cmd in ("mkdir -p app", "rm notes.txt", "pkg install python3 -y", "git push", "echo hi > out.txt", "tail -f log.txt"):
+            self.assertFalse(safety.is_read_only_command(cmd), f"Expected non-read-only: {cmd!r}")
+            self.assertTrue(safety.requires_pattern_confirmation("green", "noob", cmd))
+
+        # 5. 'what is my ip' runs show_ip_address while 'what is grep' explains grep
+        fake_profile = {"brand": "generic", "ram": {"available_gb": 4.0}, "tier": "low-mid"}
+        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(vernux, "run", return_value={
+                 "stdout": "inet 192.168.1.5/24\n", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
+             }) as mock_run:
+            with redirect_stdout(io.StringIO()):
+                vernux.process_match("what is my ip", "noob")
+            self.assertEqual(mock_run.call_args[0][0], "ip addr show | grep 'inet '")
+
+        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(vernux, "run") as mock_run_grep:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                vernux.process_match("what is grep", "noob")
+            mock_run_grep.assert_not_called()
+            self.assertIn("GREP", buf.getvalue())
+
+        # 6. Interactive missing-param prompt fills '<folder_name>' when user enters 'demo'
+        with mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch("builtins.input", return_value="demo"), \
+             mock.patch.object(vernux.ui, "confirm", return_value=True), \
+             mock.patch.object(vernux, "run", return_value={
+                 "stdout": "", "stderr": "", "exit_code": 0, "translated_error": "", "timed_out": False
+             }) as mock_run_mk:
+            with redirect_stdout(io.StringIO()):
+                vernux.process_match("make folder", "noob")
+            self.assertEqual(mock_run_mk.call_args[0][0], "mkdir -p demo")
+
+        # 7. 'Did you mean?' stores candidates and '1' in REPL runs candidate #1
+        sess = context.SessionContext()
+        with mock.patch.object(vernux, "get_session", return_value=sess), \
+             mock.patch.object(vernux, "load_profile", return_value=fake_profile), \
+             mock.patch.object(vernux, "library_auto_suggest", return_value=False):
+            buf_dym = io.StringIO()
+            with redirect_stdout(buf_dym):
+                vernux.process_match("clean junk", "noob")
+            self.assertTrue(len(sess.last_candidates) >= 1)
+            self.assertIn("Tap 1, 2, or 3", buf_dym.getvalue())
+
+        # 8. update_cwd tracks _prev_cwd so 'go back' (cd -) returns from any folder change
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            sess_nav = context.SessionContext()
+            orig_dir = os.getcwd()
+            try:
+                sess_nav.update_cwd(tmp1)
+                sess_nav.update_cwd(tmp2)
+                with redirect_stdout(io.StringIO()):
+                    rc_back = vernux._handle_builtin_cd("-", sess_nav)
+                self.assertEqual(rc_back, 0)
+                self.assertEqual(os.path.realpath(sess_nav.get_cwd()), os.path.realpath(tmp1))
+            finally:
+                os.chdir(orig_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

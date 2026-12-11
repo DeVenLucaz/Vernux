@@ -341,7 +341,10 @@ def build_seed_patterns() -> list:
         },
         {
             "id": "list_files",
-            "triggers": ["list files", "show files", "what's here", "show folder contents", "ls"],
+            "triggers": [
+                "list files", "show files", "show my files", "files", "whats here",
+                "what is here", "show folder contents", "ls",
+            ],
             "command": "ls -la",
             "description_noob": "I'll show you all the files and folders here, including hidden ones.",
             "description_learner": "ls -l = detailed list, -a = include hidden files (starting with dot).",
@@ -396,7 +399,7 @@ def build_seed_patterns() -> list:
         },
         {
             "id": "check_storage",
-            "triggers": ["check storage", "how much storage", "disk space", "storage left", "why is storage full"],
+            "triggers": ["check storage", "how much storage", "disk space", "storage left", "why is storage full", "space", "storage", "phone storage"],
             "command": "df -h ~",
             "description_noob": "I'll show how much storage space is left on your device.",
             "description_learner": "df -h = disk free, human readable. ~ = your Termux home directory.",
@@ -407,7 +410,7 @@ def build_seed_patterns() -> list:
         },
         {
             "id": "check_ram",
-            "triggers": ["check ram", "how much ram", "memory usage", "ram left", "free memory"],
+            "triggers": ["check ram", "ram", "memory", "how much ram", "memory usage", "ram left", "free memory"],
             "command": "free -h",
             "description_noob": "I'll show how much memory (RAM) your device has and how much is currently being used.",
             "description_learner": "free -h shows total, used, and available RAM in human-readable format.",
@@ -539,7 +542,7 @@ def build_seed_patterns() -> list:
         },
         {
             "id": "check_internet",
-            "triggers": ["check internet", "test connection", "am i online", "ping test", "internet connection"],
+            "triggers": ["check internet", "internet", "wifi", "test connection", "am i online", "ping test", "internet connection"],
             "command": "ping -c 4 8.8.8.8",
             "description_noob": "I'll check if your internet connection is working.",
             "description_learner": "ping sends 4 packets to Google's DNS (8.8.8.8). If you see replies, internet is working.",
@@ -591,6 +594,50 @@ def build_seed_patterns() -> list:
             "example": "pkg install ffmpeg -y",
             "safety": "green", "reversible": True, "undo": "pkg uninstall ffmpeg",
             "requires": [], "category": "packages", "source_credit": "vernux"
+        },
+        {
+            "id": "go_back",
+            "triggers": ["go back", "back", "previous folder", "cd -"],
+            "command": "cd -",
+            "description_noob": "I'll take you back to the previous folder you were in.",
+            "description_learner": "cd - switches back to your previous working directory ($OLDPWD).",
+            "description_pro": "cd -",
+            "example": "cd -",
+            "safety": "green", "reversible": True, "undo": "cd -",
+            "requires": [], "category": "navigation", "source_credit": "vernux"
+        },
+        {
+            "id": "open_downloads",
+            "triggers": ["open downloads", "downloads", "go to downloads", "downloads folder"],
+            "command": "cd /sdcard/Download",
+            "description_noob": "I'll open your phone's Downloads folder (/sdcard/Download).",
+            "description_learner": "cd /sdcard/Download moves into your Android Downloads folder.",
+            "description_pro": "cd /sdcard/Download",
+            "example": "cd /sdcard/Download",
+            "safety": "green", "reversible": True, "undo": "cd -",
+            "requires": [], "category": "navigation", "source_credit": "vernux"
+        },
+        {
+            "id": "open_camera",
+            "triggers": ["open camera", "camera folder", "open dcim", "open photos", "open pictures"],
+            "command": "cd /sdcard/DCIM",
+            "description_noob": "I'll open your phone's Camera folder (/sdcard/DCIM).",
+            "description_learner": "cd /sdcard/DCIM moves into your Android Camera photos folder.",
+            "description_pro": "cd /sdcard/DCIM",
+            "example": "cd /sdcard/DCIM",
+            "safety": "green", "reversible": True, "undo": "cd -",
+            "requires": [], "category": "navigation", "source_credit": "vernux"
+        },
+        {
+            "id": "open_sdcard",
+            "triggers": ["open phone storage", "open sdcard", "phone storage folder", "sdcard"],
+            "command": "cd /sdcard",
+            "description_noob": "I'll open your phone's shared storage (/sdcard).",
+            "description_learner": "cd /sdcard moves to Android's shared storage root.",
+            "description_pro": "cd /sdcard",
+            "example": "cd /sdcard",
+            "safety": "green", "reversible": True, "undo": "cd -",
+            "requires": [], "category": "navigation", "source_credit": "vernux"
         },
     ]
 

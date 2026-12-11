@@ -15,13 +15,13 @@ PATTERNS_FILE      = os.path.join(os.path.dirname(__file__), "../data/patterns.j
 CONFIDENCE_THRESHOLD = 0.42   # Below this → "did you mean?" instead of match
 FUZZY_BOOST          = 0.15   # Bonus for fuzzy token overlap
 
-# Noise words — stripped before matching
+# Noise words — stripped before matching (keep action verbs like make/find/show/get!)
 STOP_WORDS = {
     "i", "want", "to", "can", "you", "please", "help", "me", "my",
-    "how", "do", "a", "an", "the", "in", "on", "for", "get", "make",
+    "how", "do", "a", "an", "the", "in", "on", "for",
     "need", "would", "like", "could", "should", "is", "are", "it",
     "this", "that", "with", "from", "just", "now", "up", "and", "let",
-    "show", "give", "tell", "find", "put", "set",
+    "give", "tell",
     # Question words — prevent "what is grep" matching pattern commands
     "what", "which", "who", "does", "explain", "mean", "why", "when",
 }
@@ -128,16 +128,18 @@ def _normalize_tokens(tokens: list[str]) -> list[str]:
 # Scoring
 # ---------------------------------------------------------------------------
 
-def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: int = 0) -> float:
-    """Compute token overlap + fuzzy similarity with optional {placeholder} slot credit."""
+def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: int = 0) -> tuple[float, int]:
+    """Compute (overlap_score, matched_token_count) with optional {placeholder} slot credit."""
     if not trigger_tokens or not keywords:
-        return 0.0
+        return 0.0, 0
 
     matched = 0.0
+    hits = 0
     unmatched_kw = 0
     for kw in keywords:
         if kw in trigger_tokens:
             matched += 1.0
+            hits += 1
             continue
         best_fuzzy = max(
             (SequenceMatcher(None, kw, tt).ratio() for tt in trigger_tokens),
@@ -145,18 +147,19 @@ def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: in
         )
         if best_fuzzy >= 0.8:
             matched += best_fuzzy * 0.8
+            hits += 1
         else:
             unmatched_kw += 1
 
-    # Credit wildcard {placeholder} slots when extra argument tokens are supplied
-    if slot_count > 0 and unmatched_kw > 0:
+    # Credit wildcard {placeholder} slots only when at least one literal/fuzzy trigger word matched
+    if hits > 0 and slot_count > 0 and unmatched_kw > 0:
         matched += min(slot_count, unmatched_kw) * 0.50
 
     denominator = max(len(trigger_tokens) + slot_count, len(keywords))
-    return matched / denominator
+    return matched / denominator, hits
 
 
-def _token_overlap_score(keywords: list[str], trigger: str) -> float:
+def _token_overlap_score(keywords: list[str], trigger: str, has_placeholders: bool = True) -> float:
     """
     Score how well user keywords match a trigger phrase.
     Combines literal token overlap, {placeholder} slot awareness, fuzzy typos,
@@ -178,12 +181,18 @@ def _token_overlap_score(keywords: list[str], trigger: str) -> float:
     if keywords == literal_tokens and slots == 0:
         return 1.0
 
-    raw_score = _score_tokens(keywords, literal_tokens, slots)
+    raw_score, raw_hits = _score_tokens(keywords, literal_tokens, slots)
     norm_kw = _normalize_tokens(keywords)
     norm_trig = _normalize_tokens(literal_tokens)
-    norm_score = _score_tokens(norm_kw, norm_trig, slots) * 0.95
+    norm_score, norm_hits = _score_tokens(norm_kw, norm_trig, slots)
+    norm_score *= 0.95
 
-    return max(raw_score, norm_score)
+    score = max(raw_score, norm_score)
+    best_hits = max(raw_hits, norm_hits)
+    # Prevent a single stray word from firing a multi-word no-arg command (e.g. "clean junk" -> clear)
+    if not has_placeholders and slots == 0 and len(literal_tokens) >= 2 and len(keywords) >= 2 and best_hits <= 1:
+        score *= 0.65
+    return score
 
 
 def score_pattern(keywords: list[str], pattern: dict) -> float:
@@ -195,15 +204,16 @@ def score_pattern(keywords: list[str], pattern: dict) -> float:
         return 0.0
 
     triggers = pattern.get("triggers", [])
+    has_placeholders = bool(re.search(r"\{\w+\}", pattern.get("command", "")))
     best     = 0.0
     for trigger in triggers:
-        s = _token_overlap_score(keywords, trigger)
+        s = _token_overlap_score(keywords, trigger, has_placeholders=has_placeholders)
         if s > best:
             best = s
 
     # Bonus: if the pattern ID itself overlaps with keywords
     pid_tokens = pattern.get("id", "").replace("_", " ").split()
-    id_score   = _token_overlap_score(keywords, " ".join(pid_tokens))
+    id_score   = _token_overlap_score(keywords, " ".join(pid_tokens), has_placeholders=has_placeholders)
     best       = max(best, id_score * 0.9)
 
     return round(best, 3)
@@ -247,10 +257,12 @@ def extract_params(user_input: str, pattern: dict) -> dict:
         "called", "named", "name", "for", "of", "about", "at", "as",
         "into", "inside", "under", "using", "via", "out", "all", "new",
         "to", "from", "with", "in", "on", "my", "the", "a", "an",
-        "please", "want", "need", "get", "make", "create", "delete",
-        "remove", "compress", "zip", "unzip", "extract", "install",
-        "run", "open", "read", "show", "display", "copy", "save",
-        "download", "clone", "search", "kill", "stop", "chmod",
+        "please", "want", "need", "get", "make", "create", "delete", "del",
+        "erase", "remove", "rename", "move", "compress", "zip", "pack",
+        "unzip", "unpack", "extract", "install", "run", "open", "read",
+        "view", "show", "display", "list", "check", "find", "edit",
+        "copy", "save", "download", "clone", "search", "kill", "stop",
+        "chmod", "share", "send", "upload", "push",
     }
 
     trigger_words = set()
@@ -265,8 +277,12 @@ def extract_params(user_input: str, pattern: dict) -> dict:
     fuzzy_skipped = []
     for tok in raw_tokens:
         low = tok.lower()
+        norm_low = SYNONYMS.get(low, low)
         is_special = ("/" in tok or "." in tok or "-" in tok or ":" in tok)
-        if not is_special and (low in STOP_WORDS or low in CONNECTOR_WORDS or low in trigger_words):
+        if not is_special and (
+            low in STOP_WORDS or low in CONNECTOR_WORDS or low in trigger_words
+            or norm_low in STOP_WORDS or norm_low in CONNECTOR_WORDS or norm_low in trigger_words
+        ):
             continue
         if not is_special and any(
             abs(len(low) - len(tw)) <= 1 and SequenceMatcher(None, low, tw).ratio() >= 0.82

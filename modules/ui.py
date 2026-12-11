@@ -3,6 +3,7 @@
 # Version: 0.2.0 | Phase 1 — Core Engine
 # =============================================================================
 
+import re
 import sys
 import time
 import threading
@@ -359,9 +360,10 @@ def print_did_you_mean(candidates: list[dict]):
     """Show top pattern candidates when confidence is below threshold."""
     print(f"\n{YELLOW}  Not sure what you mean. Did you mean:{RESET}")
     for i, c in enumerate(candidates[:3], 1):
+        desc = re.sub(r"'?\{(\w+)\}'?", lambda m: f"<{m.group(1).replace('_', ' ')}>", c.get("description_noob", ""))
         print(f"{YELLOW}    {i}. {c['id'].replace('_', ' ')}{RESET}"
-              f"{GRAY} — {c.get('description_noob', '')[:60]}{RESET}")
-    print(f"{GRAY}  Or try rephrasing what you want to do.{RESET}\n")
+              f"{GRAY} — {desc[:60]}{RESET}")
+    print(f"{GRAY}  Tap 1, 2, or 3 to pick one — or rephrase what you want.{RESET}\n")
 
 
 # ---------------------------------------------------------------------------

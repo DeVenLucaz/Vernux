@@ -15,14 +15,18 @@ class SessionContext:
             self.cwd = os.getcwd()
         except OSError:
             self.cwd = os.path.expanduser("~")
+        self._prev_cwd            = self.cwd
         self.vernux_created_files = set()
         self.installed_packages   = set()
         self.recipe_state         = {}   # {recipe_id: {step: int, done: bool}}
         self.command_history      = []   # [(input, command, exit_code)]
+        self.last_candidates      = []   # top pattern candidates from last "did you mean?"
         self.last_exit_code       = 0
 
     def update_cwd(self, new_path: str):
         if new_path and os.path.isdir(new_path):
+            if os.path.normpath(new_path) != os.path.normpath(self.cwd):
+                self._prev_cwd = self.cwd
             self.cwd = new_path
 
     def get_cwd(self) -> str:

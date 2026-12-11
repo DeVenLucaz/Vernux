@@ -4,6 +4,7 @@
 # =============================================================================
 
 import re
+import shlex
 
 # ---------------------------------------------------------------------------
 # Protected paths — never auto-run danger commands on these
@@ -184,6 +185,135 @@ def classify(command: str, context: dict = None) -> dict:
     }
 
 
+def _split_unquoted_pipes(command: str) -> list[str] | None:
+    """
+    Split command on unquoted pipes '|'.
+    Returns None if any redirection, command chaining, or subshell operator is present.
+    """
+    if not command or not command.strip():
+        return None
+
+    segments = []
+    cur = []
+    quote = None
+    i = 0
+    n = len(command)
+    while i < n:
+        ch = command[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                cur.append(ch)
+                cur.append(command[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            elif quote == '"' and ch == "$" and i + 1 < n and command[i + 1] == "(":
+                return None
+            elif quote == '"' and ch == "`":
+                return None
+            cur.append(ch)
+        else:
+            if ch in ("'", '"'):
+                quote = ch
+                cur.append(ch)
+            elif ch in (">", "<", ";", "&", "`"):
+                return None
+            elif ch == "$" and i + 1 < n and command[i + 1] == "(":
+                return None
+            elif ch == "|":
+                if i + 1 < n and command[i + 1] == "|":
+                    return None
+                seg = "".join(cur).strip()
+                if not seg:
+                    return None
+                segments.append(seg)
+                cur = []
+            else:
+                cur.append(ch)
+        i += 1
+
+    if quote:
+        return None
+    tail = "".join(cur).strip()
+    if not tail:
+        return None
+    segments.append(tail)
+    return segments
+
+
+_SIMPLE_READ_ONLY_CMDS = {
+    "ls", "pwd", "df", "free", "cat", "head", "wc", "du", "which",
+    "whoami", "uname", "uptime", "date", "cal", "ps", "jobs", "env",
+    "lsof", "ss", "ifconfig", "uniq", "grep", "sha256sum",
+    "termux-battery-status", "cd", "history", "echo",
+}
+
+
+def _is_segment_read_only(segment: str) -> bool:
+    """Return True if a single pipeline segment is strictly non-mutating and non-blocking."""
+    try:
+        tokens = shlex.split(segment)
+    except ValueError:
+        return False
+    if not tokens:
+        return False
+
+    cmd = tokens[0].lower()
+    args = tokens[1:]
+    args_low = [a.lower() for a in args]
+
+    if cmd in _SIMPLE_READ_ONLY_CMDS:
+        return True
+    if cmd == "tail":
+        return not any(a in ("-f", "--follow") or a.startswith("-f") for a in args_low)
+    if cmd == "sort":
+        return not any(a == "-o" or a.startswith("--output") for a in args_low)
+    if cmd == "ping":
+        return any(a == "-c" or a.startswith("-c") for a in args_low)
+    if cmd == "find":
+        return not any(
+            a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf")
+            for a in args_low
+        )
+    if cmd == "ip":
+        return (
+            bool(args_low)
+            and args_low[0] in ("addr", "a", "link", "route", "r")
+            and not any(a in ("add", "del", "delete", "set", "change", "replace", "flush") for a in args_low)
+        )
+    if cmd == "unzip":
+        return "-l" in args_low
+    if cmd == "pkg":
+        return bool(args_low) and args_low[0] in ("search", "show", "list-installed")
+    if cmd in ("pip", "pip3"):
+        return bool(args_low) and args_low[0] in ("list", "show", "freeze")
+    if cmd in ("python", "python3"):
+        return args_low in (["--version"], ["-v"])
+    if cmd == "git":
+        if not args_low:
+            return False
+        sub = args_low[0]
+        if sub in ("status", "log", "diff", "show"):
+            return True
+        if sub == "branch":
+            return not any(a in ("-d", "-m", "--delete", "--move") for a in args_low[1:]) and not any(
+                a in ("-D", "-M") for a in args[1:]
+            )
+        if sub == "remote":
+            return len(args_low) == 1 or args_low[1:] == ["-v"]
+        return False
+    return False
+
+
+def is_read_only_command(command: str) -> bool:
+    """Return True if command is a strictly read-only inspection or navigation command."""
+    segments = _split_unquoted_pipes(command)
+    if not segments:
+        return False
+    return all(_is_segment_read_only(seg) for seg in segments)
+
+
 def requires_confirmation(level: str, mode: str) -> bool:
     """
     Decide if the user must confirm before running.
@@ -194,6 +324,13 @@ def requires_confirmation(level: str, mode: str) -> bool:
         return level in ("yellow", "red", "skull")
     else:  # pro
         return level in ("red", "skull")
+
+
+def requires_pattern_confirmation(level: str, mode: str, command: str) -> bool:
+    """Skip confirmation in noob mode for strictly read-only green commands."""
+    if level == "green" and mode == "noob" and is_read_only_command(command):
+        return False
+    return requires_confirmation(level, mode)
 
 
 def requires_explicit_yes(level: str) -> bool:
