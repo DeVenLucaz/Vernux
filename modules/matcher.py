@@ -330,6 +330,7 @@ def _extract_raw_tokens(user_input: str) -> list[str]:
         r'"([^"]+)"|\'([^\']+)\'|'
         r'(https?://\S+|git@\S+|'
         r'(?:~/|/|\.\.?/)\S+|'
+        r'\S+/\S*|'
         r'\S+\.[a-zA-Z0-9]{1,8}|'
         r'[a-zA-Z0-9_]+(?:-[a-zA-Z0-9_]+)+|'
         r'[a-zA-Z0-9_]+)'
@@ -449,7 +450,7 @@ def match(user_input: str) -> dict:
 
     # Score candidate patterns using precomputed trigger tokens
     scored = []
-    for idx in candidate_indices:
+    for idx in sorted(candidate_indices):
         p, has_ph, trigs = _COMPILED_PATTERNS[idx]
         best = 0.0
         for literal_tokens, norm_trig, slots, is_id in trigs:

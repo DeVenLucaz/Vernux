@@ -898,6 +898,97 @@ class AuditAndNoobLearningTests(unittest.TestCase):
         self.assertIn("|| true", gh_steps["check_git_config"]["command"])
         self.assertIn("mkdir -p ~/.ssh", gh_steps["ssh_keygen_step"]["command"])
 
+    def test_new_everyday_patterns_and_read_only_safety(self):
+        from modules import safety
+
+        cases = [
+            ("delete folder oldbox", "delete_folder"),
+            ("move notes.txt to archive/", "move_file"),
+            ("what time is it", "show_date_time"),
+            ("who am i", "show_username"),
+            ("count files", "count_files_here"),
+            ("difference between a.txt and b.txt", "compare_files"),
+            ("git diff", "git_diff"),
+            ("switch branch", "git_checkout_branch"),
+            ("create branch", "git_create_branch"),
+            ("ping github.com", "ping_host"),
+            ("public ip", "check_public_ip"),
+            ("ssh to user@server", "ssh_connect"),
+            ("format json", "pretty_print_json"),
+            ("decode base64", "decode_base64"),
+            ("kill process named http.server", "kill_process_by_name"),
+            ("release wake lock", "termux_wake_unlock"),
+            ("copy to clipboard", "copy_to_clipboard"),
+            ("paste from clipboard", "paste_from_clipboard"),
+            ("vibrate phone", "vibrate_phone"),
+            ("uninstall pip package", "pip_uninstall"),
+            ("pip upgrade requests", "pip_upgrade_package"),
+            ("node version", "node_version"),
+        ]
+        for query, expected_id in cases:
+            res = matcher.match(query)
+            self.assertTrue(res["found"], f"Expected match for {query!r}")
+            self.assertEqual(res["pattern"]["id"], expected_id, f"Wrong pattern for {query!r}")
+
+        mv_res = matcher.match("move notes.txt to archive/")
+        self.assertEqual(mv_res["params"].get("source"), "notes.txt")
+        self.assertEqual(mv_res["params"].get("destination"), "archive/")
+        self.assertEqual(matcher.extract_params("move a.txt to b/", mv_res["pattern"]).get("destination"), "b/")
+
+        for safe_cmd in (
+            "date",
+            "whoami",
+            "diff -u a.txt b.txt",
+            "git diff",
+            "python3 -m json.tool data.json",
+            "node -v",
+            "npm list",
+            "git --version",
+            "termux-clipboard-get",
+            "echo 'aGVsbG8=' | base64 -d",
+        ):
+            self.assertTrue(safety.is_read_only_command(safe_cmd), f"Expected read-only: {safe_cmd!r}")
+
+        for guarded_cmd in (
+            "rm -r oldbox",
+            "pkill -f http.server",
+            "pip uninstall requests -y",
+            "mv a.txt b/",
+            "termux-clipboard-set 'hi'",
+        ):
+            self.assertFalse(safety.is_read_only_command(guarded_cmd), f"Expected guarded: {guarded_cmd!r}")
+
+    def test_recipe_hardening_and_device_storage_fallbacks(self):
+        from modules import device
+
+        with mock.patch("os.path.isdir", return_value=False):
+            df_linux = device.resolve_device_storage_paths("df -h /sdcard", env="linux")
+        self.assertEqual(df_linux, f"df -h {os.path.expanduser('~')}")
+        self.assertEqual(device.resolve_device_storage_paths("df -h /sdcard", env="termux"), "df -h /sdcard")
+        self.assertTrue(device.check_task_compat("heavy_install", {"tier": "high", "ram": {"available_gb": 4.0}, "storage": {"internal_free_gb": 10.0}})["ok"])
+
+        all_recs = {r["id"]: r for r in recipes.load_recipes(force_reload=True)}
+        py_steps = {s["id"]: s for s in all_recs["setup_python_dev"]["steps"]}
+        self.assertIn("--without-pip", py_steps["create_venv"]["command"])
+        self.assertNotIn("&& cd ", py_steps["make_project_dir"]["command"])
+
+        node_steps = {s["id"]: s for s in all_recs["setup_nodejs_project"]["steps"]}
+        self.assertIn("(cd {project_name} &&", node_steps["npm_init"]["command"])
+        self.assertIn("(cd {project_name} &&", node_steps["install_express"]["command"])
+
+        yt_steps = {s["id"]: s for s in all_recs["download_youtube_video"]["steps"]}
+        self.assertIn('"{url}"', yt_steps["download_video"]["command"])
+
+        srv_steps = {s["id"]: s for s in all_recs["setup_local_web_server"]["steps"]}
+        self.assertTrue(srv_steps["start_server"].get("interactive"))
+
+        bk_steps = {s["id"]: s for s in all_recs["backup_termux"]["steps"]}
+        self.assertIn("/sdcard/Download", bk_steps["create_backup"]["command"])
+        self.assertIn("-C /data/data/com.termux/files", bk_steps["create_backup"]["command"])
+
+        upd_steps = {s["id"]: s for s in all_recs["update_everything"]["steps"]}
+        self.assertNotIn("xargs -r", upd_steps["pip_upgrade"]["command"])
+
 
 if __name__ == "__main__":
     unittest.main()

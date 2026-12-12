@@ -5,6 +5,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -238,6 +239,40 @@ def load_profile() -> dict:
         except Exception:
             pass
     return build_profile()
+
+
+def resolve_device_storage_paths(command: str, env: str | None = None) -> str:
+    """Adapt Termux storage and backup paths across Android builds, Linux, WSL, and macOS."""
+    if "/sdcard" not in command and "/data/data/com.termux/files" not in command:
+        return command
+    active_env = env or detect_environment()
+    home = os.path.expanduser("~")
+    if "/data/data/com.termux/files" in command:
+        prefix = os.environ.get("PREFIX", "")
+        if active_env == "termux" and prefix and os.path.isdir(prefix):
+            command = command.replace("/data/data/com.termux/files", os.path.dirname(prefix.rstrip("/")))
+        elif active_env != "termux":
+            command = command.replace("-C /data/data/com.termux/files ./home ./usr", f"-C {shlex.quote(home)} .")
+
+    if active_env == "termux":
+        if "/sdcard/Download" in command and not os.path.isdir("/sdcard/Download") and os.path.isdir(os.path.join(home, "storage", "downloads")):
+            command = command.replace("/sdcard/Download", os.path.join(home, "storage", "downloads"))
+        elif "/sdcard/DCIM" in command and not os.path.isdir("/sdcard/DCIM") and os.path.isdir(os.path.join(home, "storage", "dcim")):
+            command = command.replace("/sdcard/DCIM", os.path.join(home, "storage", "dcim"))
+        elif command.strip() == "cd /sdcard" and not os.path.isdir("/sdcard") and os.path.isdir(os.path.join(home, "storage", "shared")):
+            command = f"cd {shlex.quote(os.path.join(home, 'storage', 'shared'))}"
+    else:
+        dl = os.path.join(home, "Downloads")
+        pics = os.path.join(home, "Pictures")
+        if "/sdcard/Download" in command and not os.path.isdir("/sdcard/Download") and os.path.isdir(dl):
+            command = command.replace("/sdcard/Download", dl)
+        if "/sdcard/DCIM" in command and not os.path.isdir("/sdcard/DCIM") and os.path.isdir(pics):
+            command = command.replace("/sdcard/DCIM", pics)
+        if "df -h /sdcard" in command and not os.path.isdir("/sdcard"):
+            command = command.replace("df -h /sdcard", f"df -h {shlex.quote(home)}")
+        if command.strip() == "cd /sdcard" and not os.path.isdir("/sdcard"):
+            command = f"cd {shlex.quote(home)}"
+    return command
 
 
 def check_task_compat(task_id: str, profile: dict = None) -> dict:

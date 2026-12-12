@@ -12,7 +12,7 @@ import sys
 from modules import ui
 from modules.commands import library_auto_suggest, try_question_lookup
 from modules.context import get_session
-from modules.device import detect_environment, load_profile
+from modules.device import detect_environment, load_profile, resolve_device_storage_paths
 from modules.executor import fill_params, resolve_new_cwd, run, run_interactive
 from modules.matcher import load_patterns, match
 from modules.mode import format_pre_run
@@ -144,34 +144,7 @@ def _prompt_missing_params(pattern: dict, params: dict) -> dict | None:
 
 def _resolve_device_storage_paths(command: str) -> str:
     """Adapt Termux storage/backup paths cleanly across Android builds and desktop OSes."""
-    if "/sdcard" not in command and "/data/data/com.termux/files" not in command:
-        return command
-    env = detect_environment()
-    home = os.path.expanduser("~")
-    if "/data/data/com.termux/files" in command:
-        prefix = os.environ.get("PREFIX", "")
-        if env == "termux" and prefix and os.path.isdir(prefix):
-            command = command.replace("/data/data/com.termux/files", os.path.dirname(prefix.rstrip("/")))
-        elif env != "termux":
-            command = command.replace("-C /data/data/com.termux/files ./home ./usr", f"-C {shlex.quote(home)} .")
-
-    if env == "termux":
-        if "/sdcard/Download" in command and not os.path.isdir("/sdcard/Download") and os.path.isdir(os.path.join(home, "storage", "downloads")):
-            command = command.replace("/sdcard/Download", os.path.join(home, "storage", "downloads"))
-        elif "/sdcard/DCIM" in command and not os.path.isdir("/sdcard/DCIM") and os.path.isdir(os.path.join(home, "storage", "dcim")):
-            command = command.replace("/sdcard/DCIM", os.path.join(home, "storage", "dcim"))
-        elif command.strip() == "cd /sdcard" and not os.path.isdir("/sdcard") and os.path.isdir(os.path.join(home, "storage", "shared")):
-            command = f"cd {shlex.quote(os.path.join(home, 'storage', 'shared'))}"
-    else:
-        dl = os.path.join(home, "Downloads")
-        pics = os.path.join(home, "Pictures")
-        if "/sdcard/Download" in command and not os.path.isdir("/sdcard/Download") and os.path.isdir(dl):
-            command = command.replace("/sdcard/Download", dl)
-        if "/sdcard/DCIM" in command and not os.path.isdir("/sdcard/DCIM") and os.path.isdir(pics):
-            command = command.replace("/sdcard/DCIM", pics)
-        if command.strip() == "cd /sdcard" and not os.path.isdir("/sdcard"):
-            command = f"cd {shlex.quote(home)}"
-    return command
+    return resolve_device_storage_paths(command, env=detect_environment())
 
 
 def _prepare_pattern_command(user_input: str, pattern: dict,

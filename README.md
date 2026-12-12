@@ -6,7 +6,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%20Termux%20%7C%20Linux%20%7C%20macOS-green.svg)]()
 [![Version](https://img.shields.io/badge/Version-v0.9.1-orange.svg)]()
-[![Patterns](https://img.shields.io/badge/Patterns-152%2B-brightgreen.svg)]()
+[![Patterns](https://img.shields.io/badge/Patterns-175%2B-brightgreen.svg)]()
 [![Library](https://img.shields.io/badge/Library-747%2B%20commands-blue.svg)]()
 [![Recipes](https://img.shields.io/badge/Recipes-10-brightgreen.svg)]()
 [![100% Offline](https://img.shields.io/badge/Engine-Pure%20Data%20(100%25%20Offline)-brightgreen.svg)]()
@@ -85,7 +85,7 @@ git clone https://github.com/DeVenLucaz/Vernux.git ~/vernux && bash ~/vernux/ins
 What the installer does automatically:
 - Installs `python3` and `git` if missing (works on Termux, Ubuntu/Debian, Fedora, Arch, Alpine, and macOS)
 - Downloads VERNUX to `~/vernux/`
-- Builds the offline database (`152` built-in tasks, `10` guided setups, and `747+` command explanations)
+- Builds the offline database (`175` built-in tasks, `10` guided setups, and `747+` command explanations)
 - Creates the `vernux` command so you can start it from anywhere
 - Optionally lets VERNUX open automatically whenever you start Termux
 

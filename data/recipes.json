@@ -176,18 +176,9 @@
           "long_task": true
         },
         {
-          "id": "upgrade_pip",
-          "title": "Upgrade pip",
-          "command": "pip install --upgrade pip",
-          "description_noob": "Updating Python's package installer to the latest version.",
-          "description_learner": "Upgrading pip to latest. Avoids version warnings on install.",
-          "description_pro": "pip install --upgrade pip",
-          "safety": "green"
-        },
-        {
           "id": "make_project_dir",
           "title": "Create project folder",
-          "command": "mkdir -p {project_name} && cd {project_name}",
+          "command": "mkdir -p {project_name}",
           "description_noob": "Creating a folder for your project.",
           "description_learner": "Creating project directory.",
           "description_pro": "mkdir -p {project_name}",
@@ -199,10 +190,19 @@
         {
           "id": "create_venv",
           "title": "Create virtual environment",
-          "command": "cd {project_name} && python3 -m venv venv",
+          "command": "python3 -m venv {project_name}/venv || python3 -m venv --system-site-packages --without-pip {project_name}/venv",
           "description_noob": "Creating a private Python environment just for this project.",
-          "description_learner": "python3 -m venv creates isolated environment. Activate with source venv/bin/activate.",
-          "description_pro": "python3 -m venv venv",
+          "description_learner": "python3 -m venv creates isolated environment (with --without-pip fallback on Termux 3.14+).",
+          "description_pro": "python3 -m venv {project_name}/venv",
+          "safety": "green"
+        },
+        {
+          "id": "upgrade_pip",
+          "title": "Check/upgrade pip",
+          "command": "(test -x {project_name}/venv/bin/pip && {project_name}/venv/bin/pip install --upgrade pip) || pip --version || echo 'Using system Python (pip optional)'",
+          "description_noob": "Checking Python's package installer for your project.",
+          "description_learner": "Upgrades venv pip when present, or checks pip without breaking Termux/PEP 668.",
+          "description_pro": "venv/bin/pip install --upgrade pip || pip --version",
           "safety": "green"
         },
         {
@@ -269,9 +269,9 @@
         {
           "id": "setup_storage",
           "title": "Check storage access",
-          "command": "test -d ~/storage/downloads && echo 'ok' || echo 'needs_setup'",
-          "description_noob": "Checking if Termux can save to your Downloads folder.",
-          "description_learner": "Verifying ~/storage/downloads symlink exists.",
+          "command": "(test -d ~/storage/downloads || test -d ~/Downloads) && echo 'ok' || echo 'needs_setup'",
+          "description_noob": "Checking if VERNUX can save to your Downloads folder.",
+          "description_learner": "Verifying ~/storage/downloads (Termux) or ~/Downloads exists.",
           "description_pro": "storage check",
           "safety": "green",
           "conditional": true,
@@ -281,18 +281,18 @@
         {
           "id": "setup_storage_step",
           "title": "Setup storage access",
-          "command": "termux-setup-storage",
-          "description_noob": "Giving Termux permission to save to your Downloads folder. A popup will appear — tap Allow.",
-          "description_learner": "termux-setup-storage creates ~/storage symlinks. Accept the permission popup.",
-          "description_pro": "termux-setup-storage",
+          "command": "command -v termux-setup-storage >/dev/null && termux-setup-storage || mkdir -p ~/Downloads",
+          "description_noob": "Setting up Downloads folder access. On Termux, tap Allow if a popup appears.",
+          "description_learner": "Creates ~/storage symlinks on Termux or ~/Downloads on Linux/macOS.",
+          "description_pro": "termux-setup-storage || mkdir -p ~/Downloads",
           "safety": "green",
           "pause_after": true,
-          "pause_message": "Press Enter after tapping Allow on the popup: "
+          "pause_message": "Press Enter once storage setup is ready: "
         },
         {
           "id": "get_url",
           "title": "Get video URL",
-          "command": "echo '{url}'",
+          "command": "echo \"{url}\"",
           "description_noob": "What's the YouTube URL you want to download?",
           "description_learner": "Enter the video URL.",
           "description_pro": "URL input",
@@ -303,10 +303,10 @@
         {
           "id": "download_video",
           "title": "Download video",
-          "command": "yt-dlp -o '~/storage/downloads/%(title)s.%(ext)s' {url}",
+          "command": "DL_DIR=\"$HOME/Downloads\"; test -d \"$HOME/storage/downloads\" && DL_DIR=\"$HOME/storage/downloads\"; yt-dlp -o \"$DL_DIR/%(title)s.%(ext)s\" \"{url}\"",
           "description_noob": "Downloading now — this may take a few minutes depending on your connection. The video will appear in your Downloads folder.",
-          "description_learner": "Downloading to ~/storage/downloads/ with title as filename.",
-          "description_pro": "yt-dlp -o ~/storage/downloads/%(title)s.%(ext)s {url}",
+          "description_learner": "Downloading to Downloads folder (~/storage/downloads on Termux or ~/Downloads elsewhere).",
+          "description_pro": "yt-dlp -o ~/storage/downloads/%(title)s.%(ext)s \"{url}\"",
           "safety": "green",
           "long_task": true
         }
@@ -338,9 +338,9 @@
         {
           "id": "install_omz",
           "title": "Install Oh My Zsh",
-          "command": "sh -c \"$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)\" --unattended",
+          "command": "test -d ~/.oh-my-zsh && echo 'Oh My Zsh already installed!' || sh -c \"$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)\" --unattended",
           "description_noob": "Installing Oh My Zsh — this gives you a beautiful, colorful terminal.",
-          "description_learner": "--unattended installs without prompts. Sets zsh as default shell automatically.",
+          "description_learner": "--unattended installs without prompts. Skips cleanly if already installed.",
           "description_pro": "OMZ unattended install",
           "safety": "yellow",
           "long_task": true
@@ -348,10 +348,10 @@
         {
           "id": "set_theme",
           "title": "Set theme to agnoster",
-          "command": "sed -i 's/ZSH_THEME=\"robbyrussell\"/ZSH_THEME=\"agnoster\"/' ~/.zshrc",
+          "command": "python3 -c \"import pathlib; p=pathlib.Path.home()/'.zshrc'; p.exists() and p.write_text(p.read_text().replace('ZSH_THEME=\\\"robbyrussell\\\"','ZSH_THEME=\\\"agnoster\\\"'))\"",
           "description_noob": "Setting the 'agnoster' theme — a clean, informative look.",
-          "description_learner": "Replacing default robbyrussell theme with agnoster in ~/.zshrc.",
-          "description_pro": "sed -i ZSH_THEME ~/.zshrc",
+          "description_learner": "Replacing default robbyrussell theme with agnoster in ~/.zshrc cleanly.",
+          "description_pro": "set ZSH_THEME=agnoster in ~/.zshrc",
           "safety": "yellow"
         },
         {
@@ -366,9 +366,9 @@
         {
           "id": "switch_to_zsh",
           "title": "Switch to zsh",
-          "command": "chsh -s zsh",
-          "description_noob": "Making zsh your default shell. Restart Termux to see the new look!",
-          "description_learner": "Setting zsh as default shell. Takes effect on next Termux session.",
+          "command": "chsh -s \"$(command -v zsh)\" || chsh -s zsh",
+          "description_noob": "Making zsh your default shell. Restart your terminal to see the new look!",
+          "description_learner": "Setting zsh as default shell. Takes effect on next session.",
           "description_pro": "chsh -s zsh",
           "safety": "yellow",
           "pause_after": true,
@@ -403,9 +403,9 @@
         {
           "id": "check_storage",
           "title": "Check storage access",
-          "command": "test -d ~/storage && echo 'ok' || termux-setup-storage",
-          "description_noob": "Making sure Termux can access your files.",
-          "description_learner": "Checking storage permission.",
+          "command": "test -d ~/storage && echo 'ok' || (command -v termux-setup-storage >/dev/null && termux-setup-storage || echo 'ok')",
+          "description_noob": "Making sure VERNUX can read your files.",
+          "description_learner": "Checking storage access.",
           "description_pro": "storage check",
           "safety": "green"
         },
@@ -438,6 +438,7 @@
           "description_learner": "python3 -m http.server serves current directory. --bind 0.0.0.0 allows LAN access.",
           "description_pro": "python3 -m http.server {port} --bind 0.0.0.0",
           "safety": "green",
+          "interactive": true,
           "long_task": true
         }
       ]
@@ -457,9 +458,9 @@
         {
           "id": "check_storage",
           "title": "Check storage access",
-          "command": "test -d /sdcard/Download && echo 'ok' || echo 'needs_setup'",
-          "description_noob": "Checking if Termux can write to your Downloads folder.",
-          "description_learner": "Verifying /sdcard/Download is accessible.",
+          "command": "(test -d /sdcard/Download || test -d ~/storage/downloads || test -d ~/Downloads) && echo 'ok' || echo 'needs_setup'",
+          "description_noob": "Checking if VERNUX can write to your Downloads folder.",
+          "description_learner": "Verifying Downloads folder is accessible.",
           "description_pro": "storage check",
           "safety": "green",
           "conditional": true,
@@ -469,10 +470,10 @@
         {
           "id": "fix_storage",
           "title": "Setup storage access",
-          "command": "termux-setup-storage",
-          "description_noob": "Setting up storage access first. Tap Allow on the popup.",
-          "description_learner": "termux-setup-storage needed before backup.",
-          "description_pro": "termux-setup-storage",
+          "command": "command -v termux-setup-storage >/dev/null && termux-setup-storage || mkdir -p ~/Downloads",
+          "description_noob": "Setting up storage access first. Tap Allow if a popup appears.",
+          "description_learner": "termux-setup-storage or mkdir -p ~/Downloads needed before backup.",
+          "description_pro": "termux-setup-storage || mkdir -p ~/Downloads",
           "safety": "green",
           "pause_after": true,
           "pause_message": "Press Enter after allowing storage access: "
@@ -489,7 +490,7 @@
         {
           "id": "create_backup",
           "title": "Create backup archive",
-          "command": "tar -czf /sdcard/Download/termux_backup_$(date +%Y%m%d_%H%M).tar.gz -C \"${PREFIX%/usr}\" ./home ./usr 2>/dev/null && echo 'Backup complete!'",
+          "command": "tar -czf /sdcard/Download/termux_backup_$(date +%Y%m%d_%H%M).tar.gz -C /data/data/com.termux/files ./home ./usr 2>/dev/null && echo 'Backup complete!'",
           "description_noob": "Creating your backup now. This includes all your files and installed packages. May take a minute.",
           "description_learner": "Archiving Termux home and usr directories. Date-stamped filename.",
           "description_pro": "tar -czf /sdcard/Download/termux_backup_$(date).tar.gz ./home ./usr",
@@ -532,7 +533,7 @@
         {
           "id": "make_dir",
           "title": "Create project folder",
-          "command": "mkdir -p {project_name} && cd {project_name}",
+          "command": "mkdir -p {project_name}",
           "description_noob": "Creating your project folder.",
           "description_learner": "Creating project directory.",
           "description_pro": "mkdir -p {project_name}",
@@ -544,7 +545,7 @@
         {
           "id": "npm_init",
           "title": "Initialize npm project",
-          "command": "cd {project_name} && npm init -y",
+          "command": "(cd {project_name} && npm init -y)",
           "description_noob": "Setting up your Node.js project — creates a package.json file.",
           "description_learner": "npm init -y creates package.json with defaults.",
           "description_pro": "npm init -y",
@@ -553,7 +554,7 @@
         {
           "id": "install_express",
           "title": "Install Express",
-          "command": "cd {project_name} && npm install express",
+          "command": "(cd {project_name} && npm install express)",
           "description_noob": "Installing Express — the most popular web framework for Node.js.",
           "description_learner": "npm install express adds Express to node_modules and package.json.",
           "description_pro": "npm install express",
@@ -734,7 +735,7 @@
         {
           "id": "pip_upgrade",
           "title": "Upgrade Python packages",
-          "command": "pip list --outdated --format=columns 2>/dev/null | tail -n +3 | awk '{print $1}' | xargs -r pip install --upgrade 2>/dev/null || echo 'No Python packages to update'",
+          "command": "python3 -c \"import json, subprocess, sys; out=subprocess.check_output([sys.executable,'-m','pip','list','--outdated','--format=json'],text=True); pkgs=[p['name'] for p in json.loads(out)]; subprocess.check_call([sys.executable,'-m','pip','install','--upgrade',*pkgs]) if pkgs else print('No Python packages to update')\" 2>/dev/null || echo 'No Python packages to update'",
           "description_noob": "Updating all your Python packages.",
           "description_learner": "Upgrading all outdated pip packages.",
           "description_pro": "pip upgrade all outdated",

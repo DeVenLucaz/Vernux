@@ -30,6 +30,24 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **22 new everyday beginner patterns in `data/patterns.json` (`153 -> 175` total):**
+  - Added `delete_folder`, `move_file`, `show_date_time`, `show_username`, `count_files_here`, `compare_files`, `git_diff`, `git_checkout_branch`, `git_create_branch`, `ping_host`, `check_public_ip`, `ssh_connect`, `pretty_print_json`, `decode_base64`, `kill_process_by_name`, `termux_wake_unlock`, `copy_to_clipboard`, `paste_from_clipboard`, `vibrate_phone`, `pip_uninstall`, `pip_upgrade_package`, and `node_version`.
+  - Synced read-only safety classification (`modules/safety.py`) for `diff`, `base64`, `termux-clipboard-get`, `python3 -m json.tool <file>`, `node -v`, `npm list`, and `git --version`, plus token explanations in `modules/mode.py`.
+
+### Fixed
+
+- **Hardened remaining 8 built-in recipes (`data/recipes.json`, `modules/recipes.py`, `modules/device.py`):**
+  - Centralized `resolve_device_storage_paths()` in `modules/device.py` (including `df -h /sdcard` non-Android fallback) and routed both pattern execution and recipe steps through device storage and package adaptation.
+  - Added `"interactive": true` support in `modules/recipes.py` so blocking recipes like `setup_local_web_server` run cleanly via `run_interactive()` and treat `Ctrl+C` (`exit 130`) cleanly.
+  - Fixed Termux Python `venv` creation (`--system-site-packages --without-pip` fallback when `ensurepip` fails) in both `setup_python_dev` and `create_python_venv`.
+  - Fixed nested `cd` directory issues in `setup_python_dev` and `setup_nodejs_project`, URL quoting and storage fallbacks in `download_youtube_video`, guarded Termux-only setup checks in `make_termux_look_good`, `setup_local_web_server`, and `backup_termux`, and replaced GNU-only `xargs -r` and platform-specific `sed -i` flags.
+
+---
+
 ## [v0.9.1] — Phase 8 — Pure Data Engine — 2026-12-11
 
 ### Added

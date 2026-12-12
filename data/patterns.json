@@ -251,7 +251,10 @@
       "triggers": [
         "delete file",
         "remove file",
-        "rm file"
+        "rm file",
+        "delete {filename}",
+        "del {filename}",
+        "erase {filename}"
       ],
       "command": "rm {filename}",
       "description_noob": "I'll permanently delete that file. This cannot be undone \u2014 there is no Recycle Bin.",
@@ -856,7 +859,7 @@
         "create venv",
         "setup venv"
       ],
-      "command": "python3 -m venv venv",
+      "command": "python3 -m venv venv || python3 -m venv --system-site-packages --without-pip venv",
       "description_noob": "I'll create a private Python environment just for this project so packages don't clash.",
       "description_learner": "python3 -m venv creates an isolated Python environment. Activate with: source venv/bin/activate",
       "description_pro": "python3 -m venv venv",
@@ -3330,6 +3333,466 @@
       "undo": "cd -",
       "requires": [],
       "category": "navigation",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "delete_folder",
+      "triggers": [
+        "delete folder",
+        "delete folder {folder_name}",
+        "remove folder",
+        "remove folder {folder_name}",
+        "delete directory",
+        "remove directory",
+        "erase folder",
+        "rmdir"
+      ],
+      "command": "rm -r {folder_name}",
+      "description_noob": "I'll delete that folder and everything inside it permanently. There is no Recycle Bin.",
+      "description_learner": "rm -r deletes a directory and all files/subfolders inside it recursively.",
+      "description_pro": "rm -r {folder_name}",
+      "example": "rm -r old_project",
+      "safety": "red",
+      "reversible": false,
+      "undo": null,
+      "requires": [],
+      "category": "files",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "move_file",
+      "triggers": [
+        "move file",
+        "move folder",
+        "move {source} to {destination}"
+      ],
+      "command": "mv {source} {destination}",
+      "description_noob": "I'll move that file or folder to the new location.",
+      "description_learner": "mv moves a file/folder to another path (and also renames when staying in the same folder).",
+      "description_pro": "mv {source} {destination}",
+      "example": "mv report.txt archive/",
+      "safety": "yellow",
+      "reversible": true,
+      "undo": "mv {destination} {source}",
+      "requires": [],
+      "category": "files",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "show_date_time",
+      "triggers": [
+        "what time is it",
+        "show date",
+        "current date",
+        "current time",
+        "today date"
+      ],
+      "command": "date",
+      "description_noob": "I'll show your device's current date and time.",
+      "description_learner": "date prints the current system date and time.",
+      "description_pro": "date",
+      "example": "date",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [],
+      "category": "system",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "show_username",
+      "triggers": [
+        "who am i",
+        "my username",
+        "current user",
+        "whoami"
+      ],
+      "command": "whoami",
+      "description_noob": "I'll show the terminal username you are currently logged in as.",
+      "description_learner": "whoami prints the effective user name for the current session.",
+      "description_pro": "whoami",
+      "example": "whoami",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [],
+      "category": "system",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "count_files_here",
+      "triggers": [
+        "count files",
+        "how many files",
+        "count files here",
+        "number of files"
+      ],
+      "command": "ls -1 | wc -l",
+      "description_noob": "I'll count how many files and folders are in this directory.",
+      "description_learner": "ls -1 puts one item per line; wc -l counts the lines.",
+      "description_pro": "ls -1 | wc -l",
+      "example": "ls -1 | wc -l",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [],
+      "category": "files",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "compare_files",
+      "triggers": [
+        "compare files",
+        "diff files",
+        "difference between {file1} and {file2}"
+      ],
+      "command": "diff -u {file1} {file2}",
+      "description_noob": "I'll compare two files line by line and show what differs.",
+      "description_learner": "diff -u shows unified line-by-line differences (- removed, + added).",
+      "description_pro": "diff -u {file1} {file2}",
+      "example": "diff -u old.txt new.txt",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [],
+      "category": "files",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "git_diff",
+      "triggers": [
+        "git diff",
+        "show file changes",
+        "what code changed",
+        "see changes"
+      ],
+      "command": "git diff",
+      "description_noob": "I'll show all unsaved code edits in this git project line by line.",
+      "description_learner": "git diff shows uncommitted changes between working files and the last commit.",
+      "description_pro": "git diff",
+      "example": "git diff",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "git"
+      ],
+      "category": "git",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "git_checkout_branch",
+      "triggers": [
+        "switch branch",
+        "change branch",
+        "checkout branch"
+      ],
+      "command": "git checkout {branch}",
+      "description_noob": "I'll switch your git project to that branch.",
+      "description_learner": "git checkout switches HEAD and working tree files to the specified branch.",
+      "description_pro": "git checkout {branch}",
+      "example": "git checkout main",
+      "safety": "green",
+      "reversible": true,
+      "undo": "git checkout -",
+      "requires": [
+        "git"
+      ],
+      "category": "git",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "git_create_branch",
+      "triggers": [
+        "create branch",
+        "new branch",
+        "make branch"
+      ],
+      "command": "git checkout -b {branch}",
+      "description_noob": "I'll create a new git branch and switch you onto it right away.",
+      "description_learner": "git checkout -b creates a new branch at HEAD and checks it out immediately.",
+      "description_pro": "git checkout -b {branch}",
+      "example": "git checkout -b feature-login",
+      "safety": "green",
+      "reversible": true,
+      "undo": "git checkout - && git branch -d {branch}",
+      "requires": [
+        "git"
+      ],
+      "category": "git",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "ping_host",
+      "triggers": [
+        "ping host",
+        "ping website",
+        "ping {host}",
+        "test connection to {host}"
+      ],
+      "command": "ping -c 4 {host}",
+      "description_noob": "I'll send 4 quick pings to that address to see if it responds and how fast it is.",
+      "description_learner": "ping -c 4 sends 4 ICMP echo packets and prints round-trip latency and loss.",
+      "description_pro": "ping -c 4 {host}",
+      "example": "ping -c 4 github.com",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [],
+      "category": "network",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "check_public_ip",
+      "triggers": [
+        "public ip",
+        "external ip",
+        "my public ip",
+        "my outside ip"
+      ],
+      "command": "curl -s https://api.ipify.org; echo",
+      "description_noob": "I'll check your public internet IP address as seen by websites.",
+      "description_learner": "Queries api.ipify.org with curl -s to print your public IPv4 address.",
+      "description_pro": "curl -s https://api.ipify.org; echo",
+      "example": "curl -s https://api.ipify.org; echo",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "curl"
+      ],
+      "category": "network",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "ssh_connect",
+      "triggers": [
+        "ssh connect",
+        "connect ssh",
+        "ssh to {host}",
+        "remote login ssh"
+      ],
+      "command": "ssh {host}",
+      "description_noob": "I'll open a secure SSH terminal connection to that remote server.",
+      "description_learner": "ssh connects interactively to user@host over encrypted SSH.",
+      "description_pro": "ssh {host}",
+      "example": "ssh user@192.168.1.50",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "openssh"
+      ],
+      "category": "network",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "pretty_print_json",
+      "triggers": [
+        "format json",
+        "pretty print json",
+        "read json file",
+        "validate json"
+      ],
+      "command": "python3 -m json.tool {filename}",
+      "description_noob": "I'll format that JSON file neatly so it's easy to read (and warn if it has syntax errors).",
+      "description_learner": "python3 -m json.tool validates and pretty-prints JSON without extra packages.",
+      "description_pro": "python3 -m json.tool {filename}",
+      "example": "python3 -m json.tool data.json",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "python3"
+      ],
+      "category": "files",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "decode_base64",
+      "triggers": [
+        "base64 decode",
+        "decode base64"
+      ],
+      "command": "echo '{text}' | base64 -d && echo",
+      "description_noob": "I'll decode that Base64 text back into readable form.",
+      "description_learner": "base64 -d decodes Base64 input from stdin.",
+      "description_pro": "echo '{text}' | base64 -d && echo",
+      "example": "echo 'aGVsbG8=' | base64 -d && echo",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [],
+      "category": "system",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "kill_process_by_name",
+      "triggers": [
+        "kill process named",
+        "stop app by name",
+        "pkill",
+        "stop process named"
+      ],
+      "command": "pkill -f {name}",
+      "description_noob": "I'll stop any running program matching that name.",
+      "description_learner": "pkill -f terminates processes whose command line matches the pattern.",
+      "description_pro": "pkill -f {name}",
+      "example": "pkill -f http.server",
+      "safety": "yellow",
+      "reversible": false,
+      "undo": null,
+      "requires": [],
+      "category": "processes",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "termux_wake_unlock",
+      "triggers": [
+        "release wake lock",
+        "allow sleep",
+        "turn off wake lock",
+        "stop keeping awake"
+      ],
+      "command": "termux-wake-unlock",
+      "description_noob": "I'll release the Termux wake lock so your phone can sleep normally again.",
+      "description_learner": "termux-wake-unlock turns off the partial CPU wake lock acquired by termux-wake-lock.",
+      "description_pro": "termux-wake-unlock",
+      "example": "termux-wake-unlock",
+      "safety": "green",
+      "reversible": true,
+      "undo": "termux-wake-lock",
+      "requires": [
+        "termux-api"
+      ],
+      "category": "android",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "copy_to_clipboard",
+      "triggers": [
+        "copy to clipboard",
+        "set clipboard",
+        "put in clipboard"
+      ],
+      "command": "termux-clipboard-set '{text}'",
+      "description_noob": "I'll copy that text straight onto your phone's clipboard so you can paste it anywhere.",
+      "description_learner": "termux-clipboard-set writes text directly to Android clipboard via Termux:API.",
+      "description_pro": "termux-clipboard-set '{text}'",
+      "example": "termux-clipboard-set 'hello'",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "termux-api"
+      ],
+      "category": "android",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "paste_from_clipboard",
+      "triggers": [
+        "paste from clipboard",
+        "get clipboard",
+        "read clipboard",
+        "what is in clipboard"
+      ],
+      "command": "termux-clipboard-get",
+      "description_noob": "I'll show whatever text is currently copied in your phone's clipboard.",
+      "description_learner": "termux-clipboard-get reads Android clipboard contents via Termux:API.",
+      "description_pro": "termux-clipboard-get",
+      "example": "termux-clipboard-get",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "termux-api"
+      ],
+      "category": "android",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "vibrate_phone",
+      "triggers": [
+        "vibrate phone",
+        "termux vibrate",
+        "make phone vibrate"
+      ],
+      "command": "termux-vibrate -d 300",
+      "description_noob": "I'll make your phone vibrate briefly (requires the Termux:API app).",
+      "description_learner": "termux-vibrate -d 300 triggers a 300ms vibration via Termux:API.",
+      "description_pro": "termux-vibrate -d 300",
+      "example": "termux-vibrate -d 300",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "termux-api"
+      ],
+      "category": "android",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "pip_uninstall",
+      "triggers": [
+        "uninstall pip package",
+        "remove python package",
+        "pip remove"
+      ],
+      "command": "pip uninstall {package} -y",
+      "description_noob": "I'll remove that Python library using pip.",
+      "description_learner": "pip uninstall -y removes a Python package without prompting.",
+      "description_pro": "pip uninstall {package} -y",
+      "example": "pip uninstall requests -y",
+      "safety": "yellow",
+      "reversible": true,
+      "undo": "pip install {package}",
+      "requires": [
+        "python3"
+      ],
+      "category": "programming",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "pip_upgrade_package",
+      "triggers": [
+        "upgrade python package",
+        "update python package",
+        "pip upgrade {package}"
+      ],
+      "command": "pip install --upgrade {package}",
+      "description_noob": "I'll update that Python library to its latest version.",
+      "description_learner": "pip install --upgrade downloads and installs the newest version of the package.",
+      "description_pro": "pip install --upgrade {package}",
+      "example": "pip install --upgrade yt-dlp",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "python3"
+      ],
+      "category": "programming",
+      "source_credit": "vernux"
+    },
+    {
+      "id": "node_version",
+      "triggers": [
+        "node version",
+        "nodejs version",
+        "check node version"
+      ],
+      "command": "node -v",
+      "description_noob": "I'll check which version of Node.js is installed.",
+      "description_learner": "node -v prints the installed Node.js runtime version.",
+      "description_pro": "node -v",
+      "example": "node -v",
+      "safety": "green",
+      "reversible": true,
+      "undo": null,
+      "requires": [
+        "nodejs"
+      ],
+      "category": "programming",
       "source_credit": "vernux"
     }
   ],

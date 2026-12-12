@@ -6,8 +6,10 @@
 import json
 import os
 import re
+import sys
+from modules.device   import resolve_device_storage_paths
 from modules.safety   import classify
-from modules.executor import run, fill_params
+from modules.executor import run, run_interactive, fill_params
 from modules.packages import adapt_pkg_command
 from modules.notify   import build_pre_task_notice
 from modules.context  import get_session
@@ -197,9 +199,9 @@ def _run_step(step: dict, params: dict, mode: str,
     # Collect missing params
     params = _collect_params(step, params)
 
-    # Build command
+    # Build command (adapted for host OS / package manager / storage paths)
     raw_command = step.get("command", "")
-    command     = adapt_pkg_command(fill_params(raw_command, params))
+    command     = resolve_device_storage_paths(adapt_pkg_command(fill_params(raw_command, params)))
 
     # Show step header
     step_title = step.get("title", step["id"])
@@ -253,8 +255,13 @@ def _run_step(step: dict, params: dict, mode: str,
         return {"ok": True, "output": "[dry run]", "skipped": False,
                 "params": params, "abort": False}
 
-    # Execute
-    result = run(command, cwd=session.get_cwd())
+    # Execute (interactive live TTY for foreground server/monitor steps when on a TTY)
+    if step.get("interactive") and sys.stdin.isatty():
+        code = run_interactive(command, cwd=session.get_cwd())
+        ok_code = 0 if code in (0, 130) else code
+        result = {"stdout": "", "stderr": "", "exit_code": ok_code, "translated_error": "", "timed_out": False}
+    else:
+        result = run(command, cwd=session.get_cwd())
 
     # Update cwd if it changed
     if "cd " in command and result["exit_code"] == 0:

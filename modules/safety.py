@@ -245,8 +245,8 @@ def _split_unquoted_pipes(command: str) -> list[str] | None:
 _SIMPLE_READ_ONLY_CMDS = {
     "ls", "pwd", "df", "free", "cat", "head", "wc", "du", "which",
     "whoami", "uname", "uptime", "date", "cal", "ps", "jobs", "env",
-    "lsof", "ss", "ifconfig", "uniq", "grep", "sha256sum",
-    "termux-battery-status", "cd", "history", "echo",
+    "lsof", "ss", "ifconfig", "uniq", "grep", "sha256sum", "diff",
+    "base64", "termux-battery-status", "termux-clipboard-get", "cd", "history", "echo",
 }
 
 
@@ -291,12 +291,18 @@ def _is_segment_read_only(segment: str) -> bool:
     if cmd in ("pip", "pip3"):
         return bool(args_low) and args_low[0] in ("list", "show", "freeze")
     if cmd in ("python", "python3"):
-        return args_low in (["--version"], ["-v"])
+        if args_low in (["--version"], ["-v"]):
+            return True
+        return len(args_low) == 3 and args_low[:2] == ["-m", "json.tool"]
+    if cmd in ("node", "nodejs"):
+        return args_low in (["-v"], ["--version"])
+    if cmd == "npm":
+        return bool(args_low) and args_low[0] in ("list", "ls")
     if cmd == "git":
         if not args_low:
             return False
         sub = args_low[0]
-        if sub in ("status", "log", "diff", "show"):
+        if sub in ("status", "log", "diff", "show", "--version"):
             return True
         if sub == "branch":
             return not any(a in ("-d", "-m", "--delete", "--move") for a in args_low[1:]) and not any(

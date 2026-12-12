@@ -4,6 +4,16 @@ This file explains every update in simple language, no coding knowledge needed.
 
 ---
 
+## In Progress (After v0.9.1)
+
+### What's new
+- **22 more everyday tasks (`175` total).** Added simple English phrases for `what time is it`, `who am i`, `count files`, `move file`, `delete folder`, `git diff`, `create branch`, `switch branch`, `ping website`, `public ip`, `format json`, `copy to clipboard`, `paste from clipboard`, `vibrate phone`, `release wake lock`, `upgrade python package`, and `node version`.
+
+### What was fixed
+- **All 10 guided setups ("recipes") tested and fixed.** Fixed Python virtual environment errors on Termux, folder-switching bugs in Node.js and Python project setups, YouTube downloader link quoting and storage fallbacks, local web server `Ctrl+C` handling, Oh My Zsh theme edits across devices, and Termux backup/update compatibility.
+
+---
+
 ## v0.9.1 — Works on More Devices & Explains As You Go — 11 December 2026
 
 ### What's new
