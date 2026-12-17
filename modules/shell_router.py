@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/shell_router.py — Native Shell Classification, Builtins & Binary Checks
-# Version: 0.9.1 | Phase 8 — Pure Data Engine
+# Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import os

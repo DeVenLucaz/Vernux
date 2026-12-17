@@ -30,7 +30,7 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
 
 ---
 
-## [Unreleased]
+## [v0.9.2] — Phase 8 — Pure Data Engine — 2026-12-17
 
 ### Added
 
@@ -53,6 +53,8 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
   - Fixed `extract_params()` missing-slot fallback so multi-placeholder commands (`cp`, `rsync`, etc.) prompt cleanly for missing second arguments instead of duplicating argument 1, while preserving `{output}`/`{folder}` single-arg archive shortcuts.
   - Fixed `fetch_tldr()` binary `.zip` download (`UnicodeEncodeError`), nested-brace/keybinding filtering, and `auto_noob_desc()` verb-replacement precision in `tools/build_patterns_db.py` and `tools/review_patterns.py`.
   - Synced `modules/safety.py` (`git reset --hard`, `git clean`, `killall`, `fd --exec`, `rg --pre`, read-only `getprop`/`stat`/`cut`/`tr`/etc.), expanded `_PARAM_LABELS` & `_REQUIRE_BINARY_MAP` in `modules/pattern_runner.py`, and expanded learner token explanations in `modules/mode.py`.
+  - Fixed `modules/updater.py` so `run_full_update()` no longer pins to an older release tag when already up-to-date and `_refresh_data_file()` refuses to downgrade `data/patterns.json` or rewrite unchanged JSON files.
+  - Made `tools/build_db.py` skip rewriting `data/patterns.json` and `data/pkg_cache.json` when no new seeds were added, and updated `test_render_all_themes_and_readline_wrapping` in `tests/test_vernux.py` to match lowercase `~/vernux` installs.
 
 ---
 

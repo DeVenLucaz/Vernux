@@ -4,7 +4,7 @@ This file explains every update in simple language, no coding knowledge needed.
 
 ---
 
-## In Progress (After v0.9.1)
+## v0.9.2 — 2,499 Built-In Tasks, Hardened Setups & Safer Updates — 17 December 2026
 
 ### What's new
 - **Expanded from `175` to `2,499` built-in tasks!** Kept all `186` core hand-crafted beginner tasks at top priority (including new Termux flashlight, toast banner, brightness, Wi-Fi details, text-to-speech, phone model/Android version, `nmap`, `bat`, and `7z` shortcuts) and added `2,313` clean, Termux-safe tasks across hundreds of tools — all with plain-English `noob` descriptions and zero duplicate triggers.
@@ -13,6 +13,7 @@ This file explains every update in simple language, no coding knowledge needed.
 ### What was fixed
 - **Faster matching & cleaner missing-word prompts.** Optimized the matcher so searching all `2,499` tasks stays snappy (~`17ms` on phone), and fixed multi-word commands so missing targets prompt cleanly instead of repeating the first word twice.
 - **All 10 guided setups ("recipes") tested and fixed.** Fixed Python virtual environment errors on Termux, folder-switching bugs in Node.js and Python project setups, YouTube downloader link quoting and storage fallbacks, local web server `Ctrl+C` handling, Oh My Zsh theme edits across devices, and Termux backup/update compatibility.
+- **Safer updates and clean installs.** `vernux update` and the installer data script now preserve all `2,499` tasks instead of overwriting them or leaving git dirty.
 
 ---
 

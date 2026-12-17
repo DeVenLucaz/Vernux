@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/updater.py — Self-Update & Offline Knowledge Refresh
-# Version: 0.9.1 | Phase 8 — Pure Data Engine
+# Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json
@@ -161,6 +161,25 @@ def _refresh_data_file(rel_path: str, top_key: str, label: str,
         if not isinstance(items, list) or len(items) == 0:
             return {"ok": False, "count": 0, "message": f"Empty {label} received."}
         target = os.path.join(INSTALL_DIR, rel_path)
+        if os.path.exists(target):
+            try:
+                with open(target) as f:
+                    existing_data = json.load(f)
+                existing_items = existing_data.get(top_key, []) if isinstance(existing_data, dict) else []
+                if (
+                    rel_path == "data/patterns.json"
+                    and isinstance(existing_items, list)
+                    and len(items) < len(existing_items)
+                ):
+                    return {
+                        "ok": False,
+                        "count": len(existing_items),
+                        "message": "Skipped: remote release has fewer patterns than local.",
+                    }
+                if existing_data == data:
+                    return {"ok": True, "count": len(items), "message": f"{label.capitalize()} already up to date."}
+            except Exception:
+                pass
         _atomic_write_json(target, data)
         if reload_cb:
             try:
@@ -243,7 +262,7 @@ def run_full_update(verbose: bool = True) -> dict:
 
     ver_info = check_for_update()
     results["version_check"] = ver_info
-    raw_base = _resolve_raw_base(ver_info.get("tag_name", ""))
+    raw_base = _resolve_raw_base(ver_info.get("tag_name", "") if ver_info.get("available") else "")
 
     if ver_info.get("available"):
         results["code_update"] = do_code_update()

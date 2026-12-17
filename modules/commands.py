@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/commands.py — Built-in Help, Explain, Library, Setup & Shell Commands
-# Version: 0.9.1 | Phase 8 — Pure Data Engine
+# Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import os

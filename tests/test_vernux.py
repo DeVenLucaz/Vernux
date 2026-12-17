@@ -28,8 +28,8 @@ class PureDataBaselineTests(unittest.TestCase):
     def test_no_ai_files_or_runtime_references(self):
         self.assertFalse((ROOT / "modules" / "interpreter.py").exists())
         self.assertFalse((ROOT / "models.json").exists())
-        self.assertEqual(VERSION, "0.9.1")
-        self.assertEqual(VERSION_INFO, (0, 9, 1))
+        self.assertEqual(VERSION, "0.9.2")
+        self.assertEqual(VERSION_INFO, (0, 9, 2))
         self.assertEqual(PHASE, 8)
         self.assertEqual(PHASE_NAME, "PURE DATA ENGINE")
 
@@ -291,8 +291,8 @@ class CLIDoctorAndUpdaterTests(unittest.TestCase):
 
     def test_updater_version_and_ref_pinning(self):
         self.assertTrue(updater.compare_versions("0.8.0", "0.9.0"))
-        self.assertTrue(updater.compare_versions("0.9.0", "0.9.1"))
-        self.assertFalse(updater.compare_versions("0.9.1", "0.9.1"))
+        self.assertTrue(updater.compare_versions("0.9.1", "0.9.2"))
+        self.assertFalse(updater.compare_versions("0.9.2", "0.9.2"))
         self.assertEqual(updater._resolve_raw_base("v0.9.0"), "https://raw.githubusercontent.com/DeVenLucaz/Vernux/v0.9.0")
         self.assertEqual(updater._resolve_raw_base(""), "https://raw.githubusercontent.com/DeVenLucaz/Vernux/main")
 
@@ -325,7 +325,8 @@ class ThemeAndShellIntegrationTests(unittest.TestCase):
 
         vernux_prompt = theme.render_prompt(mode="learner", theme="vernux", cwd=str(ROOT), last_exit=0)
         self.assertIn("VERNUX", vernux_prompt)
-        self.assertIn("Vernux", vernux_prompt)
+        expected_dir = "~" if ROOT == Path.home() else ROOT.name
+        self.assertIn(expected_dir, vernux_prompt)
 
     def test_shell_integration_install_idempotent_and_remove(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1067,6 +1068,42 @@ class AuditAndNoobLearningTests(unittest.TestCase):
             "grep --recursive {query} {filename}",
         )
         self.assertIn("Activate output", review_patterns.auto_noob_desc("clang", "Activate output of all warnings", "programming"))
+
+    def test_updater_non_downgrade_and_build_db_idempotency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            data_dir.mkdir()
+            pat_file = data_dir / "patterns.json"
+            pat_file.write_text(json.dumps({"patterns": [{"id": "a"}, {"id": "b"}]}))
+            with mock.patch.object(updater, "INSTALL_DIR", tmp), \
+                 mock.patch.object(updater, "_fetch_raw", return_value=json.dumps({"patterns": [{"id": "a"}]})):
+                res = updater.refresh_patterns(raw_base="https://example.com")
+            self.assertFalse(res["ok"])
+            self.assertEqual(len(json.loads(pat_file.read_text())["patterns"]), 2)
+
+        with mock.patch.object(updater, "check_for_update", return_value={"available": False, "current_version": "0.9.2", "tag_name": "v0.9.1"}), \
+             mock.patch.object(updater, "refresh_pkg_cache", return_value={"ok": True}) as mock_pkg, \
+             mock.patch.object(updater, "refresh_patterns", return_value={"ok": True}) as mock_pat, \
+             mock.patch.object(updater, "refresh_recipes", return_value={"ok": True}) as mock_rec, \
+             mock.patch.object(updater, "refresh_library", return_value={"ok": True}):
+            updater.run_full_update(verbose=False)
+        for m in (mock_pkg, mock_pat, mock_rec):
+            self.assertEqual(m.call_args.kwargs["raw_base"], "https://raw.githubusercontent.com/DeVenLucaz/Vernux/main")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_data = Path(tmp) / "data"
+            tmp_data.mkdir()
+            p_raw = json.dumps({"_comment": "keep-exact", "patterns": build_db.build_seed_patterns()}, indent=2)
+            k_raw = json.dumps({"_comment": "keep-exact", "packages": build_db.build_seed_pkg_cache()}, indent=2)
+            (tmp_data / "patterns.json").write_text(p_raw)
+            (tmp_data / "pkg_cache.json").write_text(k_raw)
+            with mock.patch.object(build_db, "DATA_DIR", tmp_data), \
+                 mock.patch.object(build_db, "SRC_DIR", Path(tmp) / "missing_src"), \
+                 mock.patch.object(sys, "argv", ["build_db.py"]):
+                with redirect_stdout(io.StringIO()):
+                    build_db.main()
+            self.assertEqual((tmp_data / "patterns.json").read_text(), p_raw)
+            self.assertEqual((tmp_data / "pkg_cache.json").read_text(), k_raw)
 
 
 if __name__ == "__main__":

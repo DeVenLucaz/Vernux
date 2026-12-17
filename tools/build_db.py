@@ -704,7 +704,7 @@ def _merge_by_key(existing: list[dict], seeds: list[dict], key: str) -> list[dic
 
 def main():
     reset_seeds = "--reset-seeds" in sys.argv
-    print("\n🔧 VERNUX Data Build Pipeline — v0.9.1")
+    print("\n🔧 VERNUX Data Build Pipeline — v0.9.2")
     print("=" * 50)
 
     stats = {"processed": 0, "skipped": 0, "errors": 0}
@@ -719,14 +719,19 @@ def main():
         except Exception:
             existing_patterns = []
         patterns = _merge_by_key(existing_patterns, seed_patterns, "id")
+        patterns_changed = len(patterns) != len(existing_patterns) or not existing_patterns
     else:
         patterns = seed_patterns
+        patterns_changed = True
     for p in patterns:
         ok, errs = validate_entry(p)
         if not ok:
             stats["errors"] += 1
             print(f"  ⚠  Invalid pattern {p.get('id', '?')}: {errs}")
-    write_patterns(patterns)
+    if patterns_changed:
+        write_patterns(patterns)
+    else:
+        print(f"  ✔  patterns.json already up to date ({len(patterns)} patterns)")
     stats["processed"] += len(patterns)
 
     # --- Package cache (preserve existing packages unless --reset-seeds) ---
@@ -739,9 +744,14 @@ def main():
         except Exception:
             existing_pkgs = []
         packages = _merge_by_key(existing_pkgs, seed_pkgs, "name")
+        pkgs_changed = len(packages) != len(existing_pkgs) or not existing_pkgs
     else:
         packages = seed_pkgs
-    write_pkg_cache(packages)
+        pkgs_changed = True
+    if pkgs_changed:
+        write_pkg_cache(packages)
+    else:
+        print(f"  ✔  pkg_cache.json already up to date ({len(packages)} packages)")
     stats["processed"] += len(packages)
 
     # --- External source ingestion (only if sources/ exists) ---

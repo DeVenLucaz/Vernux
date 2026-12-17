@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/pattern_runner.py — Pattern Preparation, Portability & Execution
-# Version: 0.9.1 | Phase 8 — Pure Data Engine
+# Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import os

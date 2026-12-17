@@ -85,6 +85,7 @@ Community recipes are welcome via GitHub Pull Request.
 | `pause_message`    | ❌       | Message shown during pause |
 | `optional`         | ❌       | User can skip this step |
 | `optional_message` | ❌       | Message shown for optional steps |
+| `interactive`      | ❌       | Set `true` for foreground/blocking commands (e.g. local web server) |
 
 ### Submission Checklist
 

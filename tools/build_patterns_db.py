@@ -348,7 +348,7 @@ def _fetch_bytes(url: str) -> bytes | None:
     try:
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "Vernux/0.9.1 pattern builder"},
+            headers={"User-Agent": "Vernux/0.9.2 pattern builder"},
         )
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.read()
@@ -1012,7 +1012,7 @@ def main():
     existing = []
     existing_meta = {
         "_comment": "VERNUX Pattern Library — built by tools/build_db.py + tools/build_patterns_db.py",
-        "_version": "0.9.1",
+        "_version": "0.9.2",
         "_note": "Curated core patterns + Termux-filtered tldr-pages task patterns",
     }
     if PATTERNS_IN.exists() and not args.no_merge:

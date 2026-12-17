@@ -129,9 +129,9 @@ data/
   universal/
     reality_bridge/     Android/Termux scenario JSON files
 tests/
-  test_vernux.py        Offline unittest suite (35 tests)
+  test_vernux.py        Offline unittest suite (36 tests)
 tools/
-  build_db.py           Data validation + non-destructive seed merge
+  build_db.py           Data validation + idempotent seed merge
   build_patterns_db.py  Termux-safe tldr-pages & NL2Bash pattern expansion builder
   review_patterns.py    Pattern coverage audit & plain-English noob description tool
   build_library_tldr.py Offline command library builder (747+ commands)

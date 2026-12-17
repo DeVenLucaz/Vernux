@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # install.sh — VERNUX Installer
-# Version: 0.9.1 | Phase 8 — Pure Data Engine
+# Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 # Usage: bash install.sh
 # One-line: curl -fsSL https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh | bash
@@ -30,7 +30,7 @@ die()     { error "$1"; exit 1; }
 echo ""
 echo -e "${CYAN}${BOLD}╔════════════════════════════════════════╗${RESET}"
 echo -e "${CYAN}${BOLD}║         VERNUX Installer               ║${RESET}"
-echo -e "${CYAN}${BOLD}║  Natural Language Terminal — v0.9.1    ║${RESET}"
+echo -e "${CYAN}${BOLD}║  Natural Language Terminal — v0.9.2    ║${RESET}"
 echo -e "${CYAN}${BOLD}╚════════════════════════════════════════╝${RESET}"
 echo ""
 

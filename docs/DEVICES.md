@@ -67,7 +67,7 @@ Generally well-behaved. Disable battery optimization if long tasks get killed.
 ## [Brand Model] (e.g. Xiaomi Redmi Note 12)
 - Android version: 13
 - Termux version: 0.118.x (from F-Droid)
-- VERNUX version: v0.9.1
+- VERNUX version: v0.9.2
 
 ### Issue
 Describe what breaks or behaves unexpectedly.

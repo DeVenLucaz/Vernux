@@ -1,6 +1,6 @@
 # =============================================================================
 # modules/device.py — Device Profiler & Compatibility Checker
-# Version: 0.9.1 | Phase 8 — Pure Data Engine
+# Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 
 import json

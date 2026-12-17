@@ -5,14 +5,14 @@
 [![Status](https://img.shields.io/badge/Status-In%20Development-yellow.svg)]()
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%20Termux%20%7C%20Linux%20%7C%20macOS-green.svg)]()
-[![Version](https://img.shields.io/badge/Version-v0.9.1-orange.svg)]()
+[![Version](https://img.shields.io/badge/Version-v0.9.2-orange.svg)]()
 [![Patterns](https://img.shields.io/badge/Patterns-2499%2B-brightgreen.svg)]()
 [![Library](https://img.shields.io/badge/Library-747%2B%20commands-blue.svg)]()
 [![Recipes](https://img.shields.io/badge/Recipes-10-brightgreen.svg)]()
 [![100% Offline](https://img.shields.io/badge/Engine-Pure%20Data%20(100%25%20Offline)-brightgreen.svg)]()
 [![Free Forever](https://img.shields.io/badge/Free-Forever-brightgreen.svg)]()
 
-> **🚧 In Development (`v0.9.1`):** VERNUX is actively being built toward `v1.0.0`. Everyday tasks, beginner explanations, safety checks, and cross-device support already work offline today while we continue adding more commands and device fixes.
+> **🚧 In Development (`v0.9.2`):** VERNUX is actively being built toward `v1.0.0`. `2,499+` built-in tasks, `10` hardened guided setups, beginner explanations, safety checks, and cross-device support already work offline today.
 
 ---
 
@@ -80,7 +80,7 @@ git clone https://github.com/DeVenLucaz/Vernux.git ~/vernux && bash ~/vernux/ins
 
 **Option 3 — Direct download links:**
 - **Installer script:** [`install.sh`](https://raw.githubusercontent.com/DeVenLucaz/Vernux/main/install.sh)
-- **Latest release (`v0.9.1`):** [Release Notes](https://github.com/DeVenLucaz/Vernux/releases/tag/v0.9.1) · [Download `.zip`](https://github.com/DeVenLucaz/Vernux/archive/refs/tags/v0.9.1.zip) · [Download `.tar.gz`](https://github.com/DeVenLucaz/Vernux/archive/refs/tags/v0.9.1.tar.gz)
+- **Latest release (`v0.9.2`):** [Release Notes](https://github.com/DeVenLucaz/Vernux/releases/tag/v0.9.2) · [Download `.zip`](https://github.com/DeVenLucaz/Vernux/archive/refs/tags/v0.9.2.zip) · [Download `.tar.gz`](https://github.com/DeVenLucaz/Vernux/archive/refs/tags/v0.9.2.tar.gz) · [Wiki](https://github.com/DeVenLucaz/Vernux/wiki)
 
 What the installer does automatically:
 - Installs `python3` and `git` if missing (works on Termux, Ubuntu/Debian, Fedora, Arch, Alpine, and macOS)
@@ -207,7 +207,7 @@ Inside VERNUX, put `!` before anything (`!ls`) to force raw shell, or `?` (`?spa
 
 ## Project Status
 
-VERNUX is **in active development (`v0.9.1`)** leading up to `v1.0.0`:
+VERNUX is **in active development (`v0.9.2`)** leading up to `v1.0.0`:
 
 | Phase | Name | Status |
 |---|---|---|
@@ -219,7 +219,7 @@ VERNUX is **in active development (`v0.9.1`)** leading up to `v1.0.0`:
 | 5 | Polish & Release | ✅ Complete |
 | 6 | Library Enrichment | ✅ Complete (v0.7.x) |
 | 7 | Unified AI Backend | ♻️ Retired in v0.9.0 |
-| **8** | **Pure Data Engine** | **🚧 Active Development (`v0.9.1`)** |
+| **8** | **Pure Data Engine** | **🚧 Active Development (`v0.9.2`)** |
 | 9 | Community & v1.0.0 | 🔄 Planned |
 
 ---
