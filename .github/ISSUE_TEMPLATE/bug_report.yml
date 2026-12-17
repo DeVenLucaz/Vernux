@@ -1,0 +1,80 @@
+name: 🐛 Bug Report
+description: Something crashed, ran the wrong command, or behaved unexpectedly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this! Please run `vernux doctor` first if possible — it gives a quick health summary of your environment.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Where are you running VERNUX?
+      options:
+        - Android (Termux — F-Droid)
+        - Android (Termux — Play Store / Other)
+        - Linux (Debian / Ubuntu / Fedora / Arch / Alpine)
+        - Android proot-distro
+        - Windows (WSL)
+        - macOS
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: device_os
+    attributes:
+      label: Device & OS / Android version
+      description: e.g. "Redmi Note 12, Android 13, MIUI 14" or "Ubuntu 24.04 x86_64"
+      placeholder: Device model, OS / Android version
+    validations:
+      required: true
+
+  - type: input
+    id: vernux_version
+    attributes:
+      label: VERNUX & Python version
+      description: Output of `vernux --version` and `python3 --version`
+      placeholder: e.g. VERNUX v0.9.2 / Python 3.11.x
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Active VERNUX Mode
+      options:
+        - noob (Beginner)
+        - learner (Learner)
+        - pro (Pro)
+        - CLI subcommand (e.g. vernux doctor / vernux update)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you typed & steps to reproduce
+      description: Include the exact phrase or command you entered inside VERNUX
+      placeholder: |
+        1. Started `vernux`
+        2. Typed `...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual_expected
+    attributes:
+      label: What happened vs. what you expected
+      description: Paste any command output or error message you saw
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Output of `vernux doctor` (Optional)
+      description: Paste the output of `vernux doctor` if VERNUX still launches
+      render: text

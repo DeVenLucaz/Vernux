@@ -9,6 +9,8 @@
 # Outputs clean unified JSONs to data/ directories.
 # =============================================================================
 
+from __future__ import annotations
+
 import json
 import os
 import sys
@@ -123,7 +125,7 @@ def write_patterns(patterns: list):
     out_path = DATA_DIR / "patterns.json"
     payload = {
         "_comment": "VERNUX Pattern Library — built by tools/build_db.py",
-        "_version": "0.1.0",
+        "_version": "0.9.2",
         "patterns":  patterns
     }
     with open(out_path, "w") as f:
@@ -136,7 +138,7 @@ def write_pkg_cache(packages: list):
     out_path = DATA_DIR / "pkg_cache.json"
     payload = {
         "_comment": "VERNUX Package Cache — built by tools/build_db.py",
-        "_version": "0.1.0",
+        "_version": "0.9.2",
         "packages":  packages
     }
     with open(out_path, "w") as f:

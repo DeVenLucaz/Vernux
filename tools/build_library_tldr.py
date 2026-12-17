@@ -20,6 +20,8 @@
 # Credits:      tldr-pages contributors — https://github.com/tldr-pages/tldr/graphs/contributors
 # =============================================================================
 
+from __future__ import annotations
+
 import json
 import os
 import sys

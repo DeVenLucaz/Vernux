@@ -3,6 +3,8 @@
 # Version: 0.2.0 | Phase 1 — Core Engine
 # =============================================================================
 
+from __future__ import annotations
+
 from modules.config import get as config_get
 
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions, Ideas & General Discussion
+    url: https://github.com/DeVenLucaz/Vernux/discussions
+    about: Ask how to do something in VERNUX, share tips, or discuss general ideas.
+  - name: 📚 VERNUX Wiki & Troubleshooting
+    url: https://github.com/DeVenLucaz/Vernux/wiki/FAQ-and-Troubleshooting
+    about: Check installation help, modes, recipes, and known phone quirks first.

@@ -2,6 +2,7 @@
 
 > **Use your phone terminal in normal everyday English — no need to memorize cryptic commands.**
 
+[![CI](https://github.com/DeVenLucaz/Vernux/actions/workflows/ci.yml/badge.svg)](https://github.com/DeVenLucaz/Vernux/actions/workflows/ci.yml)
 [![Status](https://img.shields.io/badge/Status-In%20Development-yellow.svg)]()
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%20Termux%20%7C%20Linux%20%7C%20macOS-green.svg)]()
@@ -9,6 +10,7 @@
 [![Patterns](https://img.shields.io/badge/Patterns-2499%2B-brightgreen.svg)]()
 [![Library](https://img.shields.io/badge/Library-747%2B%20commands-blue.svg)]()
 [![Recipes](https://img.shields.io/badge/Recipes-10-brightgreen.svg)]()
+[![Wiki](https://img.shields.io/badge/Docs-Wiki-blue.svg)](https://github.com/DeVenLucaz/Vernux/wiki)
 [![100% Offline](https://img.shields.io/badge/Engine-Pure%20Data%20(100%25%20Offline)-brightgreen.svg)]()
 [![Free Forever](https://img.shields.io/badge/Free-Forever-brightgreen.svg)]()
 
@@ -199,8 +201,8 @@ Inside VERNUX, put `!` before anything (`!ls`) to force raw shell, or `?` (`?spa
 |---|---|
 | Android (Primary) | Install [Termux from F-Droid](https://f-droid.org/en/packages/com.termux/) (not the outdated Play Store version) |
 | Linux / WSL / macOS | Works on Debian, Ubuntu, Fedora, Arch, Alpine, `proot-distro`, WSL, and macOS |
-| Python | 3.8+ (`pkg install python3` or system package manager — zero external pip dependencies) |
-| Storage | ~20 MB total |
+| Python | 3.8+ (`pkg install python3` or system package manager — zero external pip dependencies, tested on Python 3.8–3.13) |
+| Storage | ~6 MB core (plus ~5 MB cached tldr download during install) |
 | Internet | Needed only for install and `vernux update` — works 100% offline afterward |
 
 ---
@@ -234,9 +236,12 @@ python3 ~/vernux/vernux.py shell disable 2>/dev/null; rm -rf ~/.vernux ~/vernux 
 
 ---
 
-## Contributing
+## Contributing & Community
 
-See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the full guide. You can help by adding recipes ([docs/RECIPES.md](docs/RECIPES.md)), reporting phone/device quirks ([docs/DEVICES.md](docs/DEVICES.md)), or suggesting everyday English phrases.
+- **Contributing Guide:** See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for setup, coding standards, and pattern guidelines.
+- **Recipes & Devices:** Help expand [docs/RECIPES.md](docs/RECIPES.md) or document phone quirks in [docs/DEVICES.md](docs/DEVICES.md).
+- **Wiki & Discussions:** Browse the [VERNUX Wiki](https://github.com/DeVenLucaz/Vernux/wiki) or join [GitHub Discussions](https://github.com/DeVenLucaz/Vernux/discussions) for questions and ideas.
+- **Code of Conduct & Security:** Please follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -251,6 +256,11 @@ VERNUX's offline knowledge base is built from open-source community projects:
 
 ## License
 
-GNU General Public License v3.0 — see [LICENSE](LICENSE). VERNUX will always stay free and open-source.
+GNU General Public License v3.0 — see [LICENSE](LICENSE) for the full legal text.
+
+In plain language:
+- ✅ Free to use forever
+- ✅ Free to read, modify, and share the source code
+- ✅ Modified or redistributed versions must stay open-source under GPL v3 (never closed-source or paywalled inside VERNUX)
 
 *Built by [@DeVenLucaz](https://github.com/DeVenLucaz/)*

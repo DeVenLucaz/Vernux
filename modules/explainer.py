@@ -11,6 +11,8 @@
 # with real examples and descriptions. Users never need to switch apps.
 # =============================================================================
 
+from __future__ import annotations
+
 import re
 import os
 import json

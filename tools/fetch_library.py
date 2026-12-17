@@ -1,8 +1,9 @@
 # =============================================================================
-# tools/fetch_library.py — Linux Command Library Data Fetcher
-# Version: 0.1.0 | Phase 1 — Library Enrichment
+# tools/fetch_library.py — Linux Command Library Data Fetcher [LEGACY — Phase 1]
+# Version: 0.1.0 | Phase 1 — Library Enrichment (superseded by build_library_tldr.py)
 # =============================================================================
-# DEV TOOL — run once (or on update) to build data/library.json
+# LEGACY DEV TOOL — automated install/updates use tools/build_library_tldr.py.
+# Kept for optional manual enrichment from linuxcommandlibrary.com (Apache 2.0).
 #
 # Fetches command data from linuxcommandlibrary.com and converts it into
 # Vernux's offline library format. Requires internet during build only.
@@ -16,6 +17,8 @@
 # Data source:   https://linuxcommandlibrary.com  (Apache 2.0)
 # Credits:       Simon Schubert / LinuxCommandLibrary contributors
 # =============================================================================
+
+from __future__ import annotations
 
 import json
 import os

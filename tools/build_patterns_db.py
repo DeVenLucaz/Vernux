@@ -27,6 +27,8 @@
 # Run with --review after to audit generated patterns before shipping.
 # =============================================================================
 
+from __future__ import annotations
+
 import argparse
 import io
 import json

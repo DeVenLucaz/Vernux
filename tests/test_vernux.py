@@ -1105,6 +1105,44 @@ class AuditAndNoobLearningTests(unittest.TestCase):
             self.assertEqual((tmp_data / "patterns.json").read_text(), p_raw)
             self.assertEqual((tmp_data / "pkg_cache.json").read_text(), k_raw)
 
+    def test_python38_annotation_compatibility_and_installer_syntax(self):
+        import ast
+        import subprocess
+        py_files = (
+            [ROOT / "vernux.py"]
+            + sorted((ROOT / "modules").glob("*.py"))
+            + sorted((ROOT / "tools").glob("*.py"))
+            + sorted((ROOT / "tests").glob("*.py"))
+        )
+        for path in py_files:
+            src = path.read_text(encoding="utf-8")
+            tree = ast.parse(src)
+            uses_pep585_or_604 = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef):
+                    anns = [a.annotation for a in node.args.args + node.args.kwonlyargs if a.annotation]
+                    if node.returns:
+                        anns.append(node.returns)
+                    for ann in anns:
+                        seg = ast.get_source_segment(src, ann) or ""
+                        if any(tok in seg for tok in ("list[", "dict[", "tuple[", "set[", "|")):
+                            uses_pep585_or_604 = True
+                            break
+                elif isinstance(node, ast.AnnAssign) and node.annotation:
+                    seg = ast.get_source_segment(src, node.annotation) or ""
+                    if any(tok in seg for tok in ("list[", "dict[", "tuple[", "set[", "|")):
+                        uses_pep585_or_604 = True
+                if uses_pep585_or_604:
+                    break
+            if uses_pep585_or_604:
+                self.assertIn(
+                    "from __future__ import annotations",
+                    src,
+                    f"{path.relative_to(ROOT)} uses PEP 585/604 annotations without future import",
+                )
+        res = subprocess.run(["bash", "-n", str(ROOT / "install.sh")], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

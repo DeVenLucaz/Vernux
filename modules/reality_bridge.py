@@ -3,6 +3,8 @@
 # Version: 0.3.0 | Phase 2 — Knowledge Base
 # =============================================================================
 
+from __future__ import annotations
+
 import json
 import os
 import re

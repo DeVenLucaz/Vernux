@@ -15,6 +15,8 @@
 # They won't be as good as handwritten ones, but are better than empty.
 # =============================================================================
 
+from __future__ import annotations
+
 import json
 import re
 import argparse

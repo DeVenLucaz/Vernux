@@ -5,25 +5,46 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  release:
+    types: [ published ]
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    name: Verify (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [ '3.8', '3.10', '3.11', '3.12', '3.13' ]
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python-version }}
+
+      - name: Check installer script syntax
+        run: bash -n install.sh
 
       - name: Compile-check Python files
         run: python3 -m py_compile vernux.py modules/*.py tools/*.py tests/*.py
+
+      - name: Validate JSON data files
+        run: |
+          python3 -c '
+          import glob, json
+          paths = ["data/patterns.json", "data/pkg_cache.json", "data/recipes.json"] + sorted(glob.glob("data/universal/reality_bridge/*.json"))
+          for p in paths:
+              with open(p, encoding="utf-8") as f:
+                  json.load(f)
+          print(f"Validated {len(paths)} JSON datasets.")
+          '
 
       - name: Run unit tests and dataset checks
         run: python3 -m unittest discover -s tests -v

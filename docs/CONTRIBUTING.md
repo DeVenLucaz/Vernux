@@ -8,7 +8,7 @@ Thanks for wanting to make VERNUX better. This guide covers every way to contrib
 
 ### 1. Report a Bug
 
-Use the **Bug Report** issue template. Include:
+Use the **[🐛 Bug Report](https://github.com/DeVenLucaz/Vernux/issues/new?template=bug_report.yml)** issue template. Include:
 - What you typed
 - What VERNUX did
 - What you expected
@@ -17,7 +17,7 @@ Use the **Bug Report** issue template. Include:
 
 ### 2. Suggest a Pattern
 
-A pattern is a single-command task. If you tried to do something in VERNUX and it said "I don't know how to do that yet", open a **Feature Request**.
+A pattern is a single-command task. If you tried to do something in VERNUX and it said "I don't know how to do that yet", open a **[💡 Feature Request](https://github.com/DeVenLucaz/Vernux/issues/new?template=feature_request.yml)**.
 
 Include:
 - What natural language phrase you tried
@@ -33,7 +33,7 @@ Recipes are submitted as Pull Requests — add your recipe to `data/recipes.json
 
 ### 4. Add Device Notes
 
-If you've found quirks on your specific device, add them to [DEVICES.md](DEVICES.md) via Pull Request.
+If you've found quirks on your specific device, report them with the **[📱 Device Compatibility Report](https://github.com/DeVenLucaz/Vernux/issues/new?template=device_report.yml)** issue template or add them to [DEVICES.md](DEVICES.md) via Pull Request.
 
 Format:
 ```
@@ -82,17 +82,19 @@ git push origin your-feature-name
 
 ### Code Standards
 
-- Python 3.8 compatible (no walrus operator, no 3.10+ match statements in non-critical paths)
-- All new modules need syntax-clean (`python3 -m py_compile`)
+- Python 3.8+ compatible (include `from __future__ import annotations` when using type hints; no walrus operator or 3.10+ `match` statements / runtime unions)
+- All `.py` files must be syntax-clean (`python3 -m py_compile`) and `install.sh` must pass `bash -n install.sh`
 - New patterns need: `id`, `triggers` (3+ phrases), `command`, all three `description_*` fields, `safety`, `category`
 - Safety levels set honestly — when in doubt, use `yellow` not `green`
 - No external Python dependencies (stdlib only — no pip requirements)
 
 ### What the CI Checks
 
-Every pull request runs:
+Every pull request and push runs across Python 3.8, 3.10, 3.11, 3.12, and 3.13:
+- Installer syntax check (`bash -n install.sh`)
 - Python syntax check on all `.py` files (`vernux.py`, `modules/*.py`, `tools/*.py`, `tests/*.py`)
-- Full offline unit test suite & JSON/schema validation (`python3 -m unittest discover -s tests -v`)
+- JSON dataset syntax validation (`patterns.json`, `pkg_cache.json`, `recipes.json`, `reality_bridge/*.json`)
+- Full offline unit test suite & Python 3.8+ / schema checks (`python3 -m unittest discover -s tests -v`)
 - Minimum count checks (patterns ≥150, recipes ≥10, packages ≥50)
 - Zero leftover AI module/model references in runtime code
 
@@ -135,6 +137,7 @@ tools/
   build_patterns_db.py  Termux-safe tldr-pages & NL2Bash pattern expansion builder
   review_patterns.py    Pattern coverage audit & plain-English noob description tool
   build_library_tldr.py Offline command library builder (747+ commands)
+  fetch_library.py      [Legacy Phase 1] Manual LinuxCommandLibrary web fetcher
 ```
 
 ---
@@ -155,9 +158,9 @@ Examples:
 
 ---
 
-## Code of Conduct
+## Code of Conduct & Security
 
-Be helpful. Be honest. Be patient with beginners — that's literally what VERNUX is built for.
+Be helpful. Be honest. Be patient with beginners — that's literally what VERNUX is built for. See [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) and report security vulnerabilities privately via [SECURITY.md](../SECURITY.md).
 
 ---
 

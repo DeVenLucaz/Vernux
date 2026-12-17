@@ -3,6 +3,8 @@
 # Version: 0.9.2 | Phase 8 — Pure Data Engine
 # =============================================================================
 
+from __future__ import annotations
+
 import json
 import os
 import re

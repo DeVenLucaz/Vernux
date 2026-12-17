@@ -1,0 +1,46 @@
+name: 💡 Feature Request
+description: Suggest a missing plain-English task, guided recipe, or new improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Got an idea or a plain-English phrase VERNUX didn't recognize? Let us know!
+        Keep VERNUX's core rules in mind: **100% offline, Python 3.8+ stdlib only (no external pip dependencies), and beginner-safe by default.**
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: What kind of request is this?
+      options:
+        - New plain-English pattern (single command)
+        - New guided recipe (multi-step workflow)
+        - Reality Bridge scenario (Android/Termux gotcha)
+        - Cross-device / package manager support
+        - UI, themes, or Beginner/Learner/Pro mode improvement
+        - CLI / Installer / Updater improvement
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: phrase_tried
+    attributes:
+      label: Natural-language phrase you typed (if suggesting a pattern)
+      description: Optional — what everyday English phrase should trigger this?
+      placeholder: e.g. "compress my project folder to zip" or "check open ports"
+
+  - type: input
+    id: expected_command
+    attributes:
+      label: Expected shell command (if known)
+      description: Optional — what Linux/Termux command should it run?
+      placeholder: e.g. zip -r {folder}.zip {folder}
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Describe what you want and why it helps
+      description: Explain the use case clearly. Rough ideas are welcome!
+    validations:
+      required: true

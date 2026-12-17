@@ -1,0 +1,48 @@
+name: 📱 Device Compatibility Report
+description: Report OEM battery killer, storage permission, or Termux quirk on a specific phone
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help fellow Termux users by sharing device-specific quirks and fixes for [docs/DEVICES.md](https://github.com/DeVenLucaz/Vernux/blob/main/docs/DEVICES.md).
+
+  - type: input
+    id: device_model
+    attributes:
+      label: Phone / Device Brand & Model
+      placeholder: e.g. Xiaomi Redmi Note 12 / Samsung Galaxy A54
+    validations:
+      required: true
+
+  - type: input
+    id: os_rom
+    attributes:
+      label: Android Version & OEM ROM
+      placeholder: e.g. Android 14 / HyperOS 1.0 (or OneUI 6.1)
+    validations:
+      required: true
+
+  - type: input
+    id: termux_version
+    attributes:
+      label: Termux Version & Install Source
+      placeholder: e.g. 0.118.1 (F-Droid)
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue
+    attributes:
+      label: What breaks or behaves unexpectedly?
+      description: Describe the permission issue, background process kill, or Termux quirk
+    validations:
+      required: true
+
+  - type: textarea
+    id: fix
+    attributes:
+      label: Exact fix or workaround
+      description: Step-by-step Settings menu path or command that solved it
+    validations:
+      required: true

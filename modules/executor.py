@@ -3,6 +3,8 @@
 # Version: 0.2.0 | Phase 1 — Core Engine
 # =============================================================================
 
+from __future__ import annotations
+
 import subprocess
 import os
 import re
