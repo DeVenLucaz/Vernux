@@ -58,6 +58,24 @@ _PARAM_LABELS = {
     "port": "Port number",
     "email": "Email address",
     "name": "Name",
+    "archive": "Archive file",
+    "file1": "First file",
+    "file2": "Second file",
+    "pattern": "Search pattern",
+    "regex": "Search pattern (regex)",
+    "count": "Count / number",
+    "format": "Format",
+    "level": "Level",
+    "user": "Username",
+    "commit": "Commit ID or ref",
+    "remote": "Remote name",
+    "tag": "Tag name",
+    "key": "Key or setting",
+    "value": "Value",
+    "mode": "Mode / permissions",
+    "line_count": "Number of lines",
+    "arg1": "First argument",
+    "arg2": "Second argument",
 }
 
 _REQUIRE_BINARY_MAP = {
@@ -67,6 +85,17 @@ _REQUIRE_BINARY_MAP = {
     "nodejs": "node",
     "openjdk-21": "java",
     "mariadb": "mysqld",
+    "p7zip": "7z",
+    "imagemagick": "convert",
+    "ripgrep": "rg",
+    "dnsutils": "dig",
+    "ncat": "nc",
+    "neovim": "nvim",
+    "inetutils": "ping",
+    "python3": "python3",
+    "sqlite": "sqlite3",
+    "net-tools": "ifconfig",
+    "clang": "clang",
 }
 
 

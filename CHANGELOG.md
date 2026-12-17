@@ -34,6 +34,9 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
 
 ### Added
 
+- **Expanded `data/patterns.json` to `2,499` Termux-safe patterns (`175 -> 2,499`):**
+  - Added 11 curated Android/Termux & modern CLI core patterns (`termux_toast`, `termux_torch_on`, `termux_torch_off`, `termux_brightness`, `termux_wifi_info`, `termux_tts_speak`, `android_device_model`, `android_os_version`, `nmap_scan_ports`, `bat_show_file`, `extract_7z_archive`), bringing core `vernux` patterns to `186` (kept highest-priority at the top of `patterns.json`).
+  - Upgraded `tools/build_patterns_db.py` and `tools/review_patterns.py` to pull `2,313` clean, deduplicated, Termux-filtered task patterns from `tldr-pages` with semantic `{placeholder}` typing, Termux `requires` package mapping, `safety.classify()` alignment, and beginner `description_noob` explanations (`2,499/2,499` populated, zero trigger collisions).
 - **22 new everyday beginner patterns in `data/patterns.json` (`153 -> 175` total):**
   - Added `delete_folder`, `move_file`, `show_date_time`, `show_username`, `count_files_here`, `compare_files`, `git_diff`, `git_checkout_branch`, `git_create_branch`, `ping_host`, `check_public_ip`, `ssh_connect`, `pretty_print_json`, `decode_base64`, `kill_process_by_name`, `termux_wake_unlock`, `copy_to_clipboard`, `paste_from_clipboard`, `vibrate_phone`, `pip_uninstall`, `pip_upgrade_package`, and `node_version`.
   - Synced read-only safety classification (`modules/safety.py`) for `diff`, `base64`, `termux-clipboard-get`, `python3 -m json.tool <file>`, `node -v`, `npm list`, and `git --version`, plus token explanations in `modules/mode.py`.
@@ -45,6 +48,11 @@ PATCH  — Bug fixes within a phase. Resets to 0 each MINOR bump.
   - Added `"interactive": true` support in `modules/recipes.py` so blocking recipes like `setup_local_web_server` run cleanly via `run_interactive()` and treat `Ctrl+C` (`exit 130`) cleanly.
   - Fixed Termux Python `venv` creation (`--system-site-packages --without-pip` fallback when `ensurepip` fails) in both `setup_python_dev` and `create_python_venv`.
   - Fixed nested `cd` directory issues in `setup_python_dev` and `setup_nodejs_project`, URL quoting and storage fallbacks in `download_youtube_video`, guarded Termux-only setup checks in `make_termux_look_good`, `setup_local_web_server`, and `backup_termux`, and replaced GNU-only `xargs -r` and platform-specific `sed -i` flags.
+- **Scaled matching, parameter extraction & safety for `2,499` patterns (`modules/matcher.py`, `modules/pattern_runner.py`, `modules/safety.py`, `modules/mode.py`):**
+  - Added `_EXACT_TRIGGERS` O(1) fast-path, precomputed `frozenset` trigger tokens, and query-level fuzzy weight lookup in `modules/matcher.py` plus core-first tie-breaking (`~17.5ms`/query average across 25 diverse queries at `2,499` patterns).
+  - Fixed `extract_params()` missing-slot fallback so multi-placeholder commands (`cp`, `rsync`, etc.) prompt cleanly for missing second arguments instead of duplicating argument 1, while preserving `{output}`/`{folder}` single-arg archive shortcuts.
+  - Fixed `fetch_tldr()` binary `.zip` download (`UnicodeEncodeError`), nested-brace/keybinding filtering, and `auto_noob_desc()` verb-replacement precision in `tools/build_patterns_db.py` and `tools/review_patterns.py`.
+  - Synced `modules/safety.py` (`git reset --hard`, `git clean`, `killall`, `fd --exec`, `rg --pre`, read-only `getprop`/`stat`/`cut`/`tr`/etc.), expanded `_PARAM_LABELS` & `_REQUIRE_BINARY_MAP` in `modules/pattern_runner.py`, and expanded learner token explanations in `modules/mode.py`.
 
 ---
 

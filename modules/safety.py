@@ -48,11 +48,13 @@ DANGER_RULES = [
 
     # Caution — potentially risky but often routine
     (r"\bgit\s+push\b",                                "yellow", False),
+    (r"\bgit\s+reset\s+--hard\b",                      "red",    False),
+    (r"\bgit\s+clean\b.*-[a-zA-Z]*[fd]",               "red",    False),
     (r"\brm\b",                                        "yellow", False),
     (r"\bmv\b",                                        "yellow", True),
     (r"\bchmod\b",                                     "yellow", True),
     (r"\bchown\b",                                     "yellow", True),
-    (r"\bkill\b",                                      "yellow", False),
+    (r"\bkill(all)?\b",                                "yellow", False),
     (r"\bpkill\b",                                     "yellow", False),
     (r"\bpkg\s+(uninstall|remove)\b",                  "yellow", True),
     (r"\bssh-keygen\b",                                "yellow", True),
@@ -245,8 +247,12 @@ def _split_unquoted_pipes(command: str) -> list[str] | None:
 _SIMPLE_READ_ONLY_CMDS = {
     "ls", "pwd", "df", "free", "cat", "head", "wc", "du", "which",
     "whoami", "uname", "uptime", "date", "cal", "ps", "jobs", "env",
-    "lsof", "ss", "ifconfig", "uniq", "grep", "sha256sum", "diff",
-    "base64", "termux-battery-status", "termux-clipboard-get", "cd", "history", "echo",
+    "lsof", "ss", "ifconfig", "uniq", "grep", "sha256sum", "sha1sum", "md5sum",
+    "diff", "base64", "termux-battery-status", "termux-clipboard-get",
+    "termux-info", "termux-wifi-connectioninfo", "termux-telephony-deviceinfo",
+    "cd", "history", "echo", "stat", "file", "tree", "realpath", "dirname",
+    "basename", "hostname", "id", "printenv", "lscpu", "getprop", "cut",
+    "tr", "rev", "fold", "fmt", "strings",
 }
 
 
@@ -278,6 +284,13 @@ def _is_segment_read_only(segment: str) -> bool:
             a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf")
             for a in args_low
         )
+    if cmd == "fd":
+        return not any(
+            a in ("-x", "-X", "--exec", "--exec-batch") or a.startswith(("--exec=", "--exec-batch="))
+            for a in args_low
+        )
+    if cmd == "rg":
+        return not any(a == "--pre" or a.startswith("--pre=") for a in args_low)
     if cmd == "ip":
         return (
             bool(args_low)

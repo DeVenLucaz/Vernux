@@ -23,7 +23,7 @@ Include:
 - What natural language phrase you tried
 - What bash command you expected
 
-Good candidates: things you do in Termux or Linux regularly that aren't in the 175 built-in patterns.
+Good candidates: things you do in Termux or Linux regularly that aren't in the 2,499 built-in patterns.
 
 ### 3. Submit a Recipe
 
@@ -123,15 +123,17 @@ modules/
   updater.py            Self-update + offline data refresh
   doctor.py             Health check (20 checks)
 data/
-  patterns.json         175 curated NL patterns
+  patterns.json         2,499 NL patterns (186 core + 2,313 Termux-filtered tldr tasks)
   pkg_cache.json        62 packages with metadata
   recipes.json          10 built-in recipes
   universal/
     reality_bridge/     Android/Termux scenario JSON files
 tests/
-  test_vernux.py        Offline unittest suite (34 tests)
+  test_vernux.py        Offline unittest suite (35 tests)
 tools/
   build_db.py           Data validation + non-destructive seed merge
+  build_patterns_db.py  Termux-safe tldr-pages & NL2Bash pattern expansion builder
+  review_patterns.py    Pattern coverage audit & plain-English noob description tool
   build_library_tldr.py Offline command library builder (747+ commands)
 ```
 

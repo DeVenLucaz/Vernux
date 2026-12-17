@@ -82,13 +82,14 @@ FILLER_NOUNS = {
 _PATTERNS_CACHE: list[dict] | None = None
 _PLACEHOLDER_RE = re.compile(r"\{\w+\}")
 _INDEX_KEY: tuple[int, int] | None = None
-_COMPILED_PATTERNS: list[tuple[dict, bool, list[tuple[list[str], list[str], int, bool]]]] = []
+_COMPILED_PATTERNS: list[tuple[dict, bool, list[tuple[list[str], list[str], frozenset[str], frozenset[str], int, bool]]]] = []
 _TOKEN_INDEX: dict[str, set[int]] = defaultdict(set)
 _VOCAB_BIGRAMS: dict[str, set[str]] = defaultdict(set)
 _FUZZY_VOCAB_CACHE: dict[str, tuple[str, ...]] = {}
+_EXACT_TRIGGERS: dict[tuple[str, ...], int] = {}
 
 
-def _compile_trigger(trigger: str, is_id: bool = False) -> tuple[list[str], list[str], int, bool] | None:
+def _compile_trigger(trigger: str, is_id: bool = False) -> tuple[list[str], list[str], frozenset[str], frozenset[str], int, bool] | None:
     raw_parts = trigger.lower().split()
     slots = sum(1 for t in raw_parts if t.startswith("{") and t.endswith("}"))
     literal_tokens = [
@@ -97,18 +98,20 @@ def _compile_trigger(trigger: str, is_id: bool = False) -> tuple[list[str], list
     ]
     if not literal_tokens:
         return None
-    return literal_tokens, [SYNONYMS.get(t, t) for t in literal_tokens], slots, is_id
+    norm_tokens = [SYNONYMS.get(t, t) for t in literal_tokens]
+    return literal_tokens, norm_tokens, frozenset(literal_tokens), frozenset(norm_tokens), slots, is_id
 
 
 def _ensure_index(patterns: list[dict]):
     """Build or refresh pre-tokenized triggers and inverted token/vocab-bigram indexes."""
-    global _INDEX_KEY, _COMPILED_PATTERNS, _TOKEN_INDEX, _VOCAB_BIGRAMS
+    global _INDEX_KEY, _COMPILED_PATTERNS, _TOKEN_INDEX, _VOCAB_BIGRAMS, _EXACT_TRIGGERS
     key = (id(patterns), len(patterns))
     if _INDEX_KEY == key:
         return
 
     compiled = []
     tok_idx: dict[str, set[int]] = defaultdict(set)
+    exact_map: dict[tuple[str, ...], int] = {}
 
     for idx, p in enumerate(patterns):
         has_ph = bool(_PLACEHOLDER_RE.search(p.get("command", "")))
@@ -117,12 +120,14 @@ def _ensure_index(patterns: list[dict]):
             ct = _compile_trigger(t, is_id=False)
             if ct:
                 trigs.append(ct)
+                if ct[4] == 0:  # slots == 0
+                    exact_map.setdefault(tuple(ct[0]), idx)
         pid_ct = _compile_trigger(p.get("id", "").replace("_", " "), is_id=True)
         if pid_ct:
             trigs.append(pid_ct)
 
-        for literal_tokens, norm_trig, _, _ in trigs:
-            for tok in set(literal_tokens) | set(norm_trig):
+        for _, _, lit_set, norm_set, _, _ in trigs:
+            for tok in lit_set | norm_set:
                 tok_idx[tok].add(idx)
 
         compiled.append((p, has_ph, trigs))
@@ -136,6 +141,7 @@ def _ensure_index(patterns: list[dict]):
     _COMPILED_PATTERNS = compiled
     _TOKEN_INDEX = tok_idx
     _VOCAB_BIGRAMS = vocab_bg
+    _EXACT_TRIGGERS = exact_map
     _FUZZY_VOCAB_CACHE.clear()
     _INDEX_KEY = key
 
@@ -228,45 +234,70 @@ def _fuzzy_ratio(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _score_tokens(keywords: list[str], trigger_tokens: list[str], slot_count: int = 0) -> tuple[float, int]:
-    """Compute (overlap_score, matched_token_count) with optional {placeholder} slot credit."""
-    if not trigger_tokens or not keywords:
+def _score_tokens_fast(
+    keywords: list[str],
+    trig_len: int,
+    trig_set: frozenset[str],
+    slot_count: int,
+    fuzzy_map: dict[str, dict[str, float]] | None = None,
+) -> tuple[float, int]:
+    """Fast token-overlap scoring using precomputed frozensets and query fuzzy map."""
+    if not trig_len or not keywords:
         return 0.0, 0
 
     matched = 0.0
     hits = 0
     unmatched_kw = 0
     for kw in keywords:
-        if kw in trigger_tokens:
+        if kw in trig_set:
             matched += 1.0
             hits += 1
             continue
-        best_fuzzy = max((_fuzzy_ratio(kw, tt) for tt in trigger_tokens), default=0.0)
-        if best_fuzzy >= 0.8:
-            matched += best_fuzzy * 0.8
+        best_weighted = 0.0
+        if fuzzy_map is not None:
+            fw = fuzzy_map.get(kw)
+            if fw:
+                for tt in trig_set:
+                    w = fw.get(tt, 0.0)
+                    if w > best_weighted:
+                        best_weighted = w
+            elif len(kw) == 2:
+                for tt in trig_set:
+                    if len(tt) == 3:
+                        r = _fuzzy_ratio(kw, tt)
+                        if r >= 0.8 and r * 0.8 > best_weighted:
+                            best_weighted = r * 0.8
+        else:
+            best_fuzzy = max((_fuzzy_ratio(kw, tt) for tt in trig_set), default=0.0)
+            if best_fuzzy >= 0.8:
+                best_weighted = best_fuzzy * 0.8
+
+        if best_weighted > 0.0:
+            matched += best_weighted
             hits += 1
         else:
             unmatched_kw += 1
 
-    # Credit wildcard {placeholder} slots only when at least one literal/fuzzy trigger word matched
     if hits > 0 and slot_count > 0 and unmatched_kw > 0:
         matched += min(slot_count, unmatched_kw) * 0.50
 
-    denominator = max(len(trigger_tokens) + slot_count, len(keywords))
+    denominator = max(trig_len + slot_count, len(keywords))
     return matched / denominator, hits
 
 
 def _score_compiled_trigger(
     keywords: list[str], norm_kw: list[str],
     literal_tokens: list[str], norm_trig: list[str],
+    lit_set: frozenset[str], norm_set: frozenset[str],
     slots: int, has_placeholders: bool,
+    fuzzy_map: dict[str, dict[str, float]] | None = None,
 ) -> float:
     """Score pre-tokenized keywords against pre-tokenized trigger data."""
     if keywords == literal_tokens and slots == 0:
         return 1.0
 
-    raw_score, raw_hits = _score_tokens(keywords, literal_tokens, slots)
-    norm_score, norm_hits = _score_tokens(norm_kw, norm_trig, slots)
+    raw_score, raw_hits = _score_tokens_fast(keywords, len(literal_tokens), lit_set, slots, fuzzy_map)
+    norm_score, norm_hits = _score_tokens_fast(norm_kw, len(norm_trig), norm_set, slots, fuzzy_map)
     norm_score *= 0.95
 
     score = max(raw_score, norm_score)
@@ -289,10 +320,10 @@ def _token_overlap_score(keywords: list[str], trigger: str, has_placeholders: bo
     ct = _compile_trigger(trigger)
     if not ct:
         return 0.0
-    literal_tokens, norm_trig, slots, _ = ct
+    literal_tokens, norm_trig, lit_set, norm_set, slots, _ = ct
     return _score_compiled_trigger(
         keywords, _normalize_tokens(keywords),
-        literal_tokens, norm_trig, slots, has_placeholders,
+        literal_tokens, norm_trig, lit_set, norm_set, slots, has_placeholders,
     )
 
 
@@ -364,7 +395,10 @@ def extract_params(user_input: str, pattern: dict) -> dict:
         "unzip", "unpack", "extract", "install", "run", "open", "read",
         "view", "show", "display", "list", "check", "find", "edit",
         "copy", "save", "download", "clone", "search", "kill", "stop",
-        "chmod", "share", "send", "upload", "push",
+        "chmod", "share", "send", "upload", "push", "sync", "scan",
+        "decode", "encode", "format", "filter", "convert", "compare",
+        "resize", "toast", "speak", "sort", "count", "start", "launch",
+        "print",
     }
 
     trigger_words = set()
@@ -401,8 +435,14 @@ def extract_params(user_input: str, pattern: dict) -> dict:
     if non_filler:
         args = non_filler
 
+    reuse_last = placeholders == ["output", "folder"]
     for i, placeholder in enumerate(placeholders):
-        val = args[i] if i < len(args) else (args[-1] if args else f"<{placeholder}>")
+        if i < len(args):
+            val = args[i]
+        elif reuse_last and args:
+            val = args[-1]
+        else:
+            val = f"<{placeholder}>"
         # Avoid double extensions when command already appends .zip / .py (e.g. unzip {file}.zip)
         suffix_m = re.search(rf"\{{{placeholder}\}}(\.[a-zA-Z0-9]+)", command)
         if suffix_m:
@@ -442,19 +482,43 @@ def match(user_input: str) -> dict:
         }
 
     _ensure_index(patterns)
+    exact_idx = _EXACT_TRIGGERS.get(tuple(keywords))
+    if exact_idx is not None:
+        exact_pat = _COMPILED_PATTERNS[exact_idx][0]
+        return {
+            "found": True,
+            "pattern": exact_pat,
+            "confidence": 1.0,
+            "params": extract_params(user_input, exact_pat),
+            "candidates": [],
+        }
+
     norm_kw = _normalize_tokens(keywords)
     candidate_indices: set[int] = set()
+    fuzzy_map: dict[str, dict[str, float]] = {}
+    match_vocab: set[str] = set()
     for tok in set(keywords) | set(norm_kw):
-        for vtok in _matching_vocab_tokens(tok):
+        vtoks = _matching_vocab_tokens(tok)
+        match_vocab.update(vtoks)
+        fw: dict[str, float] = {}
+        for vtok in vtoks:
             candidate_indices.update(_TOKEN_INDEX.get(vtok, ()))
+            if vtok != tok:
+                fw[vtok] = _fuzzy_ratio(tok, vtok) * 0.8
+        fuzzy_map[tok] = fw
 
-    # Score candidate patterns using precomputed trigger tokens
+    # Score candidate patterns using precomputed trigger sets & fuzzy weights
     scored = []
     for idx in sorted(candidate_indices):
         p, has_ph, trigs = _COMPILED_PATTERNS[idx]
         best = 0.0
-        for literal_tokens, norm_trig, slots, is_id in trigs:
-            s = _score_compiled_trigger(keywords, norm_kw, literal_tokens, norm_trig, slots, has_ph)
+        for literal_tokens, norm_trig, lit_set, norm_set, slots, is_id in trigs:
+            if lit_set.isdisjoint(match_vocab) and norm_set.isdisjoint(match_vocab):
+                continue
+            s = _score_compiled_trigger(
+                keywords, norm_kw, literal_tokens, norm_trig,
+                lit_set, norm_set, slots, has_ph, fuzzy_map,
+            )
             if is_id:
                 s *= 0.9
             if s > best:
@@ -463,8 +527,11 @@ def match(user_input: str) -> dict:
         if s_rounded > 0:
             scored.append((s_rounded, p))
 
-    # Sort descending
-    scored.sort(key=lambda x: x[0], reverse=True)
+    # Sort descending, keeping curated core ('vernux') patterns ahead on score ties
+    scored.sort(
+        key=lambda x: (x[0], 1 if x[1].get("source_credit", "vernux") == "vernux" else 0),
+        reverse=True,
+    )
 
     if not scored:
         return {

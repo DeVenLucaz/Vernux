@@ -32,90 +32,97 @@ PATTERNS_GEN= DATA_DIR / "patterns_generated.json"
 
 # Verb mappings — programmer verbs → plain language
 VERB_MAP = {
-    "search for":       "look for",
-    "execute":          "run",
-    "display":          "show",
-    "print":            "show",
-    "output":           "show",
-    "list":             "show",
-    "enumerate":        "list",
-    "concatenate":      "combine",
-    "compress":         "shrink",
-    "decompress":       "unpack",
-    "extract":          "unpack",
-    "archive":          "bundle up",
-    "recursively":      "",   # strip
-    "recursion":        "",
-    "traverse":         "go through",
-    "iterate":          "go through",
-    "directory":        "folder",
-    "directories":      "folders",
-    "file system":      "storage",
-    "stdout":           "screen",
-    "stdin":            "keyboard input",
-    "stderr":           "error messages",
-    "stream":           "data",
-    "regex":            "search pattern",
+    "enumerate":         "list",
+    "concatenate":       "combine",
+    "decompress":        "unpack",
+    "recursively":       "across all subfolders",
+    "recursion":         "subfolders",
+    "traverse":          "go through",
+    "iterate":           "go through",
+    "directories":       "folders",
+    "directory":         "folder",
+    "file system":       "storage",
+    "stdout":            "screen",
+    "stdin":             "keyboard input",
+    "stderr":            "error messages",
     "regular expression":"search pattern",
-    "pattern":          "search text",
-    "argument":         "value",
-    "parameter":        "setting",
-    "flag":             "option",
-    "repository":       "project folder",
-    "commit":           "save point",
-    "branch":           "version",
-    "remote":           "GitHub copy",
-    "merge":            "combine",
-    "checksum":         "fingerprint",
-    "hash":             "fingerprint",
-    "symlink":          "shortcut",
-    "symbolic link":    "shortcut",
-    "process":          "running program",
-    "daemon":           "background program",
-    "socket":           "connection",
-    "port":             "connection point",
-    "interface":        "network card",
-    "stdin":            "input",
+    "regex":             "search pattern",
+    "arguments":         "values",
+    "argument":          "value",
+    "parameters":        "settings",
+    "parameter":         "setting",
+    "flags":             "options",
+    "flag":              "option",
+    "repositories":      "project folders",
+    "repository":        "project folder",
+    "commits":           "save points",
+    "commit":            "save point",
+    "checksum":          "fingerprint",
+    "hash":              "fingerprint",
+    "symbolic link":     "shortcut",
+    "symlink":           "shortcut",
+    "processes":         "running programs",
+    "process":           "running program",
+    "daemon":            "background program",
+    "socket":            "connection",
+    "interface":         "network interface",
 }
+
+
+def _clean_plain_text(text: str) -> str:
+    """Strip tldr [x] mnemonics, backticks, and extra whitespace."""
+    cleaned = re.sub(r"\[([A-Za-z]+)\]", r"\1", text)
+    cleaned = cleaned.replace("`", "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
 
 def auto_noob_desc(command: str, learner_desc: str, category: str) -> str:
     """
-    Generate a basic noob description from the learner description.
-    Not as good as handwritten, but fills the gap.
+    Generate a clear, beginner-friendly noob description from a learner description.
     """
-    if not learner_desc:
-        first = command.strip().split()[0]
-        return f"Runs the '{first}' command."
+    first = command.strip().split()[0] if command.strip() else "command"
+    if not learner_desc or not learner_desc.strip():
+        return f"I'll run '{first}' for you."
 
-    desc = learner_desc.strip().rstrip(".")
-
-    # Apply verb/term mappings
-    desc_lower = desc.lower()
+    desc = _clean_plain_text(learner_desc).rstrip(".")
+    desc = re.sub(r"^(Display|Print|Output)\b", "Show", desc, flags=re.IGNORECASE)
     for tech_term, plain_term in VERB_MAP.items():
-        if tech_term in desc_lower:
-            if plain_term:
-                desc = re.sub(re.escape(tech_term), plain_term,
-                              desc, flags=re.IGNORECASE, count=1)
-            else:
-                desc = re.sub(r'\b' + re.escape(tech_term) + r'\b', '',
-                              desc, flags=re.IGNORECASE)
+        pat = r"\b" + re.escape(tech_term) + r"\b"
+        if re.search(pat, desc, flags=re.IGNORECASE):
+            desc = re.sub(pat, plain_term, desc, flags=re.IGNORECASE, count=1)
 
-    # Clean up double spaces
-    desc = re.sub(r'\s+', ' ', desc).strip()
+    desc = re.sub(r"\s+", " ", desc).strip().rstrip(".")
+    if not desc:
+        return f"I'll run '{first}' for you."
 
-    # Add Termux context for certain categories
-    if category == "git":
-        desc = f"Git version control: {desc.lower()}"
-    elif category == "network":
-        desc = f"Network: {desc.lower()}"
-    elif category == "packages":
-        desc = f"Package manager: {desc.lower()}"
+    # Turn imperative verb phrases ("Show ...", "Search ...") into friendly "I'll ..."
+    lower_desc = desc[0].lower() + desc[1:] if len(desc) > 1 else desc.lower()
+    if re.match(r"^(add|apply|archive|bundle|check|clean|clear|clone|combine|compare|"
+                r"compile|compress|connect|convert|copy|count|create|decode|delete|"
+                r"detect|download|edit|encode|encrypt|extract|fetch|filter|find|"
+                r"format|generate|get|go|highlight|install|kill|launch|list|load|"
+                r"look|make|measure|merge|monitor|move|open|pack|parse|ping|pretty|"
+                r"pull|push|read|record|refresh|remove|rename|replace|reset|resolve|"
+                r"restart|restore|run|save|scan|search|send|set|share|show|shrink|"
+                r"sort|start|stop|switch|sync|test|trace|track|translate|unpack|"
+                r"uninstall|update|upgrade|upload|validate|verify|view|watch|write)\b",
+                lower_desc):
+        out = f"I'll {lower_desc} (using {first})."
+    else:
+        cat_label = {
+            "git": "Git",
+            "network": "Network",
+            "packages": "Packages",
+            "archives": "Archives",
+            "android": "Android",
+        }.get(category, "")
+        prefix = f"{cat_label}: " if cat_label else ""
+        out = f"{prefix}{desc[0].upper()}{desc[1:]} (using {first})."
 
-    # Cap length
-    if len(desc) > 120:
-        desc = desc[:117] + "..."
-
-    return desc.strip().rstrip(".")
+    if len(out) > 140:
+        out = out[:136].rstrip() + "...)"
+    return out
 
 
 def get_stats(patterns: list[dict]) -> dict:

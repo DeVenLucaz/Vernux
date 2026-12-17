@@ -7,9 +7,11 @@ This file explains every update in simple language, no coding knowledge needed.
 ## In Progress (After v0.9.1)
 
 ### What's new
+- **Expanded from `175` to `2,499` built-in tasks!** Kept all `186` core hand-crafted beginner tasks at top priority (including new Termux flashlight, toast banner, brightness, Wi-Fi details, text-to-speech, phone model/Android version, `nmap`, `bat`, and `7z` shortcuts) and added `2,313` clean, Termux-safe tasks across hundreds of tools — all with plain-English `noob` descriptions and zero duplicate triggers.
 - **22 more everyday tasks (`175` total).** Added simple English phrases for `what time is it`, `who am i`, `count files`, `move file`, `delete folder`, `git diff`, `create branch`, `switch branch`, `ping website`, `public ip`, `format json`, `copy to clipboard`, `paste from clipboard`, `vibrate phone`, `release wake lock`, `upgrade python package`, and `node version`.
 
 ### What was fixed
+- **Faster matching & cleaner missing-word prompts.** Optimized the matcher so searching all `2,499` tasks stays snappy (~`17ms` on phone), and fixed multi-word commands so missing targets prompt cleanly instead of repeating the first word twice.
 - **All 10 guided setups ("recipes") tested and fixed.** Fixed Python virtual environment errors on Termux, folder-switching bugs in Node.js and Python project setups, YouTube downloader link quoting and storage fallbacks, local web server `Ctrl+C` handling, Oh My Zsh theme edits across devices, and Termux backup/update compatibility.
 
 ---

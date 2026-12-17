@@ -989,6 +989,85 @@ class AuditAndNoobLearningTests(unittest.TestCase):
         upd_steps = {s["id"]: s for s in all_recs["update_everything"]["steps"]}
         self.assertNotIn("xargs -r", upd_steps["pip_upgrade"]["command"])
 
+    def test_expanded_pattern_catalog_quality_safety_and_matching(self):
+        import re as _re
+        from tools import build_patterns_db, review_patterns
+
+        patterns = matcher.load_patterns(force_reload=True)
+        self.assertGreaterEqual(len(patterns), 1800)
+
+        seen_non_core = False
+        for entry in patterns:
+            src = entry.get("source_credit", "vernux")
+            if src != "vernux":
+                seen_non_core = True
+            else:
+                self.assertFalse(seen_non_core, f"Core pattern {entry['id']} appeared after generated entries")
+
+            cmd = entry.get("command", "")
+            noob = entry.get("description_noob", "").strip()
+            self.assertTrue(noob, f"Empty description_noob on {entry['id']}")
+            self.assertNotRegex(noob, r"\[[A-Za-z]+\]", f"Unstripped tldr bracket in {entry['id']}: {noob!r}")
+            self.assertFalse(cmd.startswith(("<", "[", "{")), f"Non-command entry {entry['id']}: {cmd!r}")
+            leftover_braces = _re.sub(r"\{[a-z][a-z0-9_]*\}", "", cmd)
+            self.assertNotIn("{", leftover_braces, f"Malformed brace in {entry['id']}: {cmd!r}")
+            self.assertNotIn("}", leftover_braces, f"Malformed brace in {entry['id']}: {cmd!r}")
+            self.assertNotEqual(entry.get("safety"), "skull", f"Skull pattern shouldn't ship: {entry['id']}")
+
+        # Curated Android & modern CLI core patterns + representative tldr tasks
+        for q, expected_id in (
+            ("termux toast hello", "termux_toast"),
+            ("turn on flashlight", "termux_torch_on"),
+            ("phone model", "android_device_model"),
+            ("android version", "android_os_version"),
+            ("nmap scan ports", "nmap_scan_ports"),
+            ("bat show file with line numbers", "bat_show_file"),
+            ("extract 7z archive backup.7z", "extract_7z_archive"),
+        ):
+            res = matcher.match(q)
+            self.assertTrue(res["found"], f"Expected match for {q!r}")
+            self.assertEqual(res["pattern"]["id"], expected_id, f"Wrong match for {q!r}")
+
+        tmux_res = matcher.match("tmux start new session")
+        self.assertTrue(tmux_res["found"])
+        self.assertEqual(tmux_res["pattern"]["command"], "tmux")
+
+        getprop_res = matcher.match("getprop android system properties")
+        self.assertTrue(getprop_res["found"])
+        self.assertEqual(getprop_res["pattern"]["command"], "getprop")
+
+        rg_res = matcher.match("rg search pattern hello")
+        self.assertTrue(rg_res["found"])
+        self.assertTrue(rg_res["pattern"]["command"].startswith("rg "))
+        self.assertEqual(rg_res["params"].get("text"), "hello")
+
+        # Missing second param prompts cleanly instead of duplicating arg 1, while zip_folder keeps single-arg shortcut
+        rsync_res = matcher.match("rsync sync notes.txt")
+        self.assertTrue(rsync_res["found"])
+        self.assertEqual(rsync_res["params"].get("source"), "notes.txt")
+        self.assertEqual(rsync_res["params"].get("destination"), "<destination>")
+        zip_res = matcher.match("zip folder myproject")
+        self.assertTrue(zip_res["found"])
+        self.assertEqual(zip_res["params"].get("output"), "myproject")
+        self.assertEqual(zip_res["params"].get("folder"), "myproject")
+
+        # Safety guards for newly supported read-only & exec-capable tools
+        self.assertTrue(safety.is_read_only_command("getprop ro.product.model"))
+        self.assertTrue(safety.is_read_only_command("stat app.py"))
+        self.assertTrue(safety.is_read_only_command("fd --type f py"))
+        self.assertFalse(safety.is_read_only_command("fd --exec rm {}"))
+        self.assertTrue(safety.is_read_only_command("rg hello src/"))
+        self.assertFalse(safety.is_read_only_command("rg --pre cat hello"))
+
+        # Builder sanitizers reject keybindings/nested braces and clean noob descriptions
+        self.assertIsNone(build_patterns_db._clean_tldr_command("<Ctrl x>"))
+        self.assertIsNone(build_patterns_db._clean_tldr_command("mkdir -p {{path/{a,b}}}"))
+        self.assertEqual(
+            build_patterns_db._clean_tldr_command("grep {{[-r|--recursive]}} {{pattern}} {{path/to/file}}"),
+            "grep --recursive {query} {filename}",
+        )
+        self.assertIn("Activate output", review_patterns.auto_noob_desc("clang", "Activate output of all warnings", "programming"))
+
 
 if __name__ == "__main__":
     unittest.main()
